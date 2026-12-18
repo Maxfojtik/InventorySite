@@ -4,12 +4,14 @@ import { api } from '../api.js'
 import { addSchemaRows, toObject, toRows } from '../attrs.js'
 import { useRefData } from '../refdata.js'
 import AttributeRows from './AttributeRows.vue'
+import LocationPicker from './LocationPicker.vue'
+import TagPicker from './TagPicker.vue'
 
 // Edit dialog for one item (edit mode only). Emits 'saved' with the updated item.
 const props = defineProps({ item: { type: Object, required: true } })
 const emit = defineEmits(['saved', 'close'])
 
-const { categories, locationPaths, sortedLocations } = useRefData()
+const { categories } = useRefData()
 
 const form = reactive({
   name: props.item.name,
@@ -17,6 +19,7 @@ const form = reactive({
   category_id: props.item.category?.id ?? '',
   location_id: props.item.location?.id ?? '',
   description: props.item.description ?? '',
+  tag_ids: props.item.tags.map((t) => t.id),
   attrs: toRows(props.item.attributes),
 })
 const saving = ref(false)
@@ -37,6 +40,7 @@ async function save() {
         category_id: form.category_id || null,
         location_id: form.location_id || null,
         description: form.description.trim() || null,
+        tag_ids: form.tag_ids,
         attributes: toObject(form.attrs),
       },
     })
@@ -71,13 +75,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
       </label>
-      <label class="span2">
-        Location
-        <select v-model="form.location_id">
-          <option value="">—</option>
-          <option v-for="l in sortedLocations" :key="l.id" :value="l.id">{{ locationPaths.get(l.id) }}</option>
-        </select>
-      </label>
+      <div class="span2 field">
+        <span class="field-label">Location</span>
+        <LocationPicker v-model="form.location_id" />
+      </div>
+      <div class="span4 field">
+        <span class="field-label">Tags</span>
+        <TagPicker v-model="form.tag_ids" />
+      </div>
       <label class="span4">Description <textarea v-model="form.description" class="prose" rows="3" /></label>
       <AttributeRows class="span4" :rows="form.attrs" :schema="category?.attribute_schema" />
       <p v-if="error" class="span4 error">{{ error }}</p>

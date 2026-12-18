@@ -1,7 +1,18 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -69,6 +80,28 @@ class Category(TimestampMixin, Base):
     )
 
 
+class Tag(TimestampMixin, Base):
+    """User-editable label on items. A tag with checkoutable=True (e.g. the
+    seeded "Tool" tag) lets items carrying it be checked out and back in."""
+
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    color: Mapped[str] = mapped_column(String(16), default="gray", server_default="gray", nullable=False)
+    checkoutable: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+
+
+item_tags = Table(
+    "item_tags",
+    Base.metadata,
+    Column("item_id", ForeignKey("items.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True, index=True),
+)
+
+
 class Item(TimestampMixin, Base):
     __tablename__ = "items"
     __table_args__ = (CheckConstraint("quantity >= 0", name="quantity_non_negative"),)
@@ -94,6 +127,41 @@ class Item(TimestampMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    tags: Mapped[list[Tag]] = relationship(secondary=item_tags, lazy="selectin", order_by="Tag.name")
+    # Only the check-outs still out; history is read through /api/checkouts.
+    open_checkouts: Mapped[list["Checkout"]] = relationship(
+        lazy="selectin",
+        primaryjoin="and_(Checkout.item_id == Item.id, Checkout.checked_in_at.is_(None))",
+        order_by="Checkout.checked_out_at",
+        viewonly=True,
+    )
+
+
+class Checkout(Base):
+    """One check-out of an item by an account. Open while checked_in_at is NULL."""
+
+    __tablename__ = "checkouts"
+    __table_args__ = (CheckConstraint("quantity >= 1", name="checkout_quantity_positive"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("items.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    destination: Mapped[str | None] = mapped_column(String(255))
+    note: Mapped[str | None] = mapped_column(Text)
+    checked_out_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    checked_in_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    user: Mapped[User] = relationship(lazy="joined", foreign_keys=[user_id])
+    checked_in_by: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[checked_in_by_id])
+    # Load explicitly with selectinload(Checkout.item) where needed.
+    item: Mapped[Item] = relationship(lazy="raise")
 
 
 class ItemImage(Base):

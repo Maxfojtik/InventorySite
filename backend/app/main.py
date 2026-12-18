@@ -4,7 +4,17 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .config import get_settings
-from .routers import auth, health, images, intake, items, locations, settings as settings_router, system
+from .routers import (
+    auth,
+    checkouts,
+    health,
+    images,
+    intake,
+    items,
+    locations,
+    settings as settings_router,
+    system,
+)
 
 settings = get_settings()
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -38,6 +48,7 @@ async def csrf_guard(request: Request, call_next):
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(items.router)
+app.include_router(checkouts.router)
 app.include_router(images.router)
 app.include_router(intake.router)
 app.include_router(locations.router)

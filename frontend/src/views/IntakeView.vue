@@ -4,6 +4,9 @@ import { api } from '../api.js'
 import { addSchemaRows, toObject } from '../attrs.js'
 import AttributeRows from '../components/AttributeRows.vue'
 import CameraCapture from '../components/CameraCapture.vue'
+import LocationPicker from '../components/LocationPicker.vue'
+import TagPicker from '../components/TagPicker.vue'
+import { useRoute } from 'vue-router'
 import { cameraSupported, uploadImages } from '../images.js'
 import { useRefData } from '../refdata.js'
 
@@ -11,7 +14,8 @@ import { useRefData } from '../refdata.js'
 // anything it got wrong and save. Saved items become the style examples for
 // later drafts, so edits here teach it the house style.
 
-const { categories, locationPaths, sortedLocations, reloadRefData } = useRefData()
+const { categories, locationPaths, reloadRefData } = useRefData()
+const route = useRoute()
 
 const status = ref({ enabled: true, max_photos: 6 })
 // { file, url, extra }. Item photos are saved with the item (the first is the
@@ -33,6 +37,7 @@ const blank = () => ({
   category_id: '',
   location_id: localStorage.getItem(LOCATION_KEY) ? Number(localStorage.getItem(LOCATION_KEY)) : '',
   description: '',
+  tag_ids: [],
   attrs: [], // { key, value }
 })
 const form = reactive(blank())
@@ -161,6 +166,7 @@ async function save() {
         quantity: Number(form.quantity),
         category_id: form.category_id || null,
         location_id: form.location_id || null,
+        tag_ids: form.tag_ids,
         attributes: toObject(form.attrs),
       },
     })
@@ -182,6 +188,9 @@ onMounted(async () => {
   } catch (e) {
     error.value = e.message
   }
+  // "+ Item here" on the Browse page opens /intake?location=<id>
+  const fromBrowse = Number(route.query.location)
+  if (fromBrowse) form.location_id = fromBrowse
   // Drop a remembered location that no longer exists
   if (form.location_id && !locationPaths.value.has(form.location_id)) form.location_id = ''
 })
@@ -249,13 +258,14 @@ onMounted(async () => {
           <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
       </label>
-      <label class="span2">
-        Location
-        <select v-model="form.location_id">
-          <option value="">—</option>
-          <option v-for="l in sortedLocations" :key="l.id" :value="l.id">{{ locationPaths.get(l.id) }}</option>
-        </select>
-      </label>
+      <div class="span2 field">
+        <span class="field-label">Location</span>
+        <LocationPicker v-model="form.location_id" />
+      </div>
+      <div class="span4 field">
+        <span class="field-label">Tags</span>
+        <TagPicker v-model="form.tag_ids" />
+      </div>
       <label class="span4">
         Description
         <textarea v-model="form.description" class="prose" rows="3" :disabled="thinking" />

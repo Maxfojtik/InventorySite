@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -45,6 +45,61 @@ class CategoryOut(ORM):
     attribute_schema: dict[str, Any]
 
 
+class LocationPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    description: str | None = None
+    parent_id: int | None = None
+
+
+# --- tags ---
+TagColor = Literal["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
+
+
+class TagIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    color: TagColor = "gray"
+    checkoutable: bool = False
+
+
+class TagPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    color: TagColor | None = None
+    checkoutable: bool | None = None
+
+
+class TagOut(ORM):
+    id: int
+    name: str
+    color: str
+    checkoutable: bool
+
+
+# --- check-outs ---
+class CheckoutIn(BaseModel):
+    quantity: int = Field(default=1, ge=1)
+    destination: str | None = Field(default=None, max_length=255)
+    note: str | None = Field(default=None, max_length=2000)
+    due_at: datetime | None = None
+
+
+class CheckinIn(BaseModel):
+    # Set to put the item somewhere other than its current home; becomes its new home.
+    location_id: int | None = None
+
+
+class CheckoutOut(ORM):
+    id: int
+    item_id: int
+    quantity: int
+    destination: str | None
+    note: str | None
+    checked_out_at: datetime
+    due_at: datetime | None
+    checked_in_at: datetime | None
+    user: UserOut
+    checked_in_by: UserOut | None
+
+
 # --- items ---
 class ItemIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
@@ -53,6 +108,7 @@ class ItemIn(BaseModel):
     category_id: int | None = None
     location_id: int | None = None
     attributes: dict[str, Any] = Field(default_factory=dict)
+    tag_ids: list[int] = Field(default_factory=list, max_length=50)
 
 
 class ItemPatch(BaseModel):
@@ -62,6 +118,7 @@ class ItemPatch(BaseModel):
     category_id: int | None = None
     location_id: int | None = None
     attributes: dict[str, Any] | None = None
+    tag_ids: list[int] | None = Field(default=None, max_length=50)
 
 
 class ImageOut(ORM):
@@ -89,5 +146,21 @@ class ItemOut(ORM):
     location: LocationOut | None
     attributes: dict[str, Any]
     images: list[ImageOut]
+    tags: list[TagOut]
+    open_checkouts: list[CheckoutOut]
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def checkoutable(self) -> bool:
+        return any(t.checkoutable for t in self.tags)
+
+    @computed_field
+    @property
+    def available(self) -> int:
+        return max(0, self.quantity - sum(c.quantity for c in self.open_checkouts))
+
+
+class CheckoutWithItemOut(CheckoutOut):
+    item: ItemOut

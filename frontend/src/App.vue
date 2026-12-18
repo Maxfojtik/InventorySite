@@ -1,10 +1,20 @@
 <script setup>
-import { useRouter } from 'vue-router'
+import { watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { auth, logout } from './auth.js'
+import { outCount, refreshOutCount } from './checkouts.js'
 import { editMode } from './editmode.js'
 import InstallBanner from './components/InstallBanner.vue'
 
 const router = useRouter()
+const route = useRoute()
+
+// Top-bar "Out" count: load once logged in.
+watch(
+  () => auth.user?.id,
+  (id) => (id ? refreshOutCount() : (outCount.value = 0)),
+  { immediate: true },
+)
 
 async function doLogout() {
   editMode.value = false
@@ -18,8 +28,10 @@ async function doLogout() {
     <strong class="brand">Inventory</strong>
     <nav>
       <RouterLink to="/">Items</RouterLink>
+      <RouterLink to="/browse" :class="{ 'router-link-exact-active': route.name === 'browse' }">Browse</RouterLink>
+      <RouterLink to="/out">Out<span v-if="outCount" class="badge">{{ outCount }}</span></RouterLink>
       <RouterLink to="/intake">Intake</RouterLink>
-      <RouterLink to="/locations">Locations &amp; categories</RouterLink>
+      <RouterLink to="/locations">Tags &amp; categories</RouterLink>
       <RouterLink to="/settings">Settings</RouterLink>
     </nav>
     <span class="spacer" />

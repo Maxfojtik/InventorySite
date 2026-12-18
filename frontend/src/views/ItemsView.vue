@@ -1,26 +1,37 @@
 <script setup>
 import { onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
+import CheckoutStatus from '../components/CheckoutStatus.vue'
 import ItemEditor from '../components/ItemEditor.vue'
 import ItemPhotos from '../components/ItemPhotos.vue'
+import LocationPicker from '../components/LocationPicker.vue'
+import TagChips from '../components/TagChips.vue'
 import { editMode } from '../editmode.js'
 import { useRefData } from '../refdata.js'
 
 // New items are added on the Intake page. Changing or deleting items here
 // needs Edit mode (top bar); in View mode the list is read-only.
-const { categories, locationPaths, sortedLocations, reloadRefData } = useRefData()
+const { categories, tags, locationPaths, reloadRefData } = useRefData()
 
 const items = ref([])
 const error = ref('')
 const SORT_KEY = 'items-sort'
-const filters = reactive({ q: '', location_id: '', category_id: '', sort: localStorage.getItem(SORT_KEY) || 'name' })
+const filters = reactive({
+  q: '',
+  location_id: '',
+  category_id: '',
+  tag_id: '',
+  checked_out: '',
+  sort: localStorage.getItem(SORT_KEY) || 'name',
+})
 const photosFor = ref(null) // item whose picture dialog is open
 const editing = ref(null) // item in the edit dialog
 
 async function load() {
   error.value = ''
   try {
-    items.value = await api('/items', { params: filters })
+    // A folder filter also matches everything in its sub-folders.
+    items.value = await api('/items', { params: { ...filters, recursive: filters.location_id ? true : '' } })
   } catch (e) {
     error.value = e.message
   }
@@ -52,7 +63,7 @@ async function adjust(item, delta) {
 function onSaved(updated) {
   const item = items.value.find((i) => i.id === updated.id)
   if (item) Object.assign(item, updated)
-  editing.value = null
+  if (editing.value?.id === updated.id) editing.value = null
 }
 
 async function remove(item) {
@@ -76,13 +87,19 @@ onMounted(async () => {
   <section class="card">
     <div class="filters">
       <input v-model="filters.q" type="search" placeholder="Search name or description…" />
-      <select v-model="filters.location_id">
-        <option value="">All locations</option>
-        <option v-for="l in sortedLocations" :key="l.id" :value="l.id">{{ locationPaths.get(l.id) }}</option>
-      </select>
+      <LocationPicker v-model="filters.location_id" class="loc-filter" none-label="All locations" />
       <select v-model="filters.category_id">
         <option value="">All categories</option>
         <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+      </select>
+      <select v-model="filters.tag_id" aria-label="Tag">
+        <option value="">All tags</option>
+        <option v-for="t in tags" :key="t.id" :value="t.id">{{ t.name }}</option>
+      </select>
+      <select v-model="filters.checked_out" aria-label="Checked out">
+        <option value="">In or out</option>
+        <option value="true">Checked out</option>
+        <option value="false">Not checked out</option>
       </select>
       <select v-model="filters.sort" aria-label="Sort">
         <option value="name">Name A–Z</option>
@@ -115,7 +132,9 @@ onMounted(async () => {
           </td>
           <td>
             {{ item.name }}
+            <div v-if="item.tags.length"><TagChips :tags="item.tags" /></div>
             <div v-if="item.description" class="muted small">{{ item.description }}</div>
+            <CheckoutStatus :item="item" @updated="onSaved" />
           </td>
           <td class="qty">
             <button v-if="editMode" class="small" aria-label="One less" @click="adjust(item, -1)">−</button>
@@ -123,7 +142,12 @@ onMounted(async () => {
             <button v-if="editMode" class="small" aria-label="One more" @click="adjust(item, 1)">+</button>
           </td>
           <td>{{ item.category?.name ?? '—' }}</td>
-          <td>{{ item.location ? locationPaths.get(item.location.id) ?? item.location.name : '—' }}</td>
+          <td>
+            <RouterLink v-if="item.location" :to="`/browse/${item.location.id}`" class="loc-link">
+              {{ locationPaths.get(item.location.id) ?? item.location.name }}
+            </RouterLink>
+            <template v-else>—</template>
+          </td>
           <td class="small">
             <span v-for="(v, k) in item.attributes" :key="k" class="tag">{{ k }}: {{ v }}</span>
           </td>
@@ -144,5 +168,7 @@ onMounted(async () => {
 <style scoped>
 .add-link { align-self: center; white-space: nowrap; color: var(--accent); text-decoration: none; }
 .row-actions { white-space: nowrap; }
+.loc-filter { flex: 1 1 200px; }
+.loc-link { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--muted); }
 .row-actions .link + .link { margin-left: 0.75rem; }
 </style>
