@@ -25,7 +25,6 @@ const cameraOpen = ref(false)
 const captureInput = ref(null)
 const fileInput = ref(null)
 const extraInput = ref(null)
-const shotsAtOpen = ref(0)
 
 const LOCATION_KEY = 'intake-location'
 const blank = () => ({
@@ -84,16 +83,13 @@ onBeforeUnmount(clearPhotos)
 function takePhoto(extra = false) {
   target.value = extra
   if (cameraSupported()) {
-    shotsAtOpen.value = photos.value.length
     cameraOpen.value = true
   } else captureInput.value?.click()
 }
 
-// Closing the camera after taking pictures starts the draft right away,
-// unless one has already been filled in (then you might be adding views).
+// Claude only runs when "Fill in with Claude" is pressed.
 function onCameraClose() {
   cameraOpen.value = false
-  if (photos.value.length > shotsAtOpen.value && !drafted.value && canAsk.value) suggest()
 }
 
 // Claude only needs ~1568 px; shrinking on the phone makes the upload fast.
