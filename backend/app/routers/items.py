@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
@@ -11,6 +11,16 @@ from ..models import Item
 from ..schemas import ItemIn, ItemOut, ItemPatch
 
 router = APIRouter(prefix="/api/items", tags=["items"])
+
+# Item.id breaks ties so paging is stable.
+SORTS = {
+    "name": (Item.name, Item.id),
+    "newest": (Item.created_at.desc(), Item.id.desc()),
+    "oldest": (Item.created_at, Item.id),
+    "updated": (Item.updated_at.desc(), Item.id.desc()),
+    "qty_low": (Item.quantity, Item.name),
+    "qty_high": (Item.quantity.desc(), Item.name),
+}
 
 
 async def _commit_or_400(db: DB) -> None:
@@ -28,10 +38,11 @@ async def list_items(
     q: Annotated[str | None, Query(max_length=100)] = None,
     location_id: int | None = None,
     category_id: int | None = None,
+    sort: Literal["name", "newest", "oldest", "updated", "qty_low", "qty_high"] = "name",
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[Item]:
-    stmt = select(Item).order_by(Item.name).limit(limit).offset(offset)
+    stmt = select(Item).order_by(*SORTS[sort]).limit(limit).offset(offset)
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Item.name.ilike(like), Item.description.ilike(like)))

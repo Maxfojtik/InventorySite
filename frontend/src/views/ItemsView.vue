@@ -12,7 +12,8 @@ const { categories, locationPaths, sortedLocations, reloadRefData } = useRefData
 
 const items = ref([])
 const error = ref('')
-const filters = reactive({ q: '', location_id: '', category_id: '' })
+const SORT_KEY = 'items-sort'
+const filters = reactive({ q: '', location_id: '', category_id: '', sort: localStorage.getItem(SORT_KEY) || 'name' })
 const photosFor = ref(null) // item whose picture dialog is open
 const editing = ref(null) // item in the edit dialog
 
@@ -27,6 +28,7 @@ async function load() {
 
 let t
 watch(filters, () => {
+  localStorage.setItem(SORT_KEY, filters.sort)
   clearTimeout(t)
   t = setTimeout(load, 200)
 })
@@ -81,6 +83,14 @@ onMounted(async () => {
       <select v-model="filters.category_id">
         <option value="">All categories</option>
         <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+      </select>
+      <select v-model="filters.sort" aria-label="Sort">
+        <option value="name">Name A–Z</option>
+        <option value="newest">Newest added</option>
+        <option value="oldest">Oldest added</option>
+        <option value="updated">Recently changed</option>
+        <option value="qty_low">Quantity, low first</option>
+        <option value="qty_high">Quantity, high first</option>
       </select>
       <RouterLink to="/intake" class="add-link">+ Add item</RouterLink>
     </div>
