@@ -76,6 +76,7 @@ rsync -a --delete "$SRC/frontend/dist/" "$WEB_ROOT/"
 log "System config (systemd + nginx)"
 # Root-owned files only; the app user may write just this one directory.
 install -d -o "$APP_USER" -g "$APP_USER" -m 0750 /srv/inventory/run
+install -d -o root -g root -m 0755 /var/lib/inventory-update  # updater status + log
 install -m 0644 "$LXC/inventory-api.service" "$LXC/inventory-backup.service" \
   "$LXC/inventory-backup.timer" "$LXC/inventory-update.service" "$LXC/inventory-update.path" \
   /etc/systemd/system/

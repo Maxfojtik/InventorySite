@@ -32,17 +32,22 @@ async def _git(*args: str, timeout: float = 15.0) -> str | None:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
     try:
         proc = await asyncio.create_subprocess_exec(
-            "git", "-C", str(src), *args, stdout=PIPE, stderr=DEVNULL, stdin=DEVNULL, env=env
+            "git", "-C", str(src), *args, stdout=PIPE, stderr=PIPE, stdin=DEVNULL, env=env
         )
-    except (OSError, NotImplementedError):
+    except (OSError, NotImplementedError) as e:
+        log.warning("git %s: %s", args[0], e)
         return None
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
         proc.kill()
         await proc.wait()
+        log.warning("git %s: timed out after %ss", args[0], timeout)
         return None
-    return out.decode(errors="replace").strip() if proc.returncode == 0 else None
+    if proc.returncode != 0:
+        log.warning("git %s failed (%s): %s", args[0], proc.returncode, err.decode(errors="replace").strip()[:500])
+        return None
+    return out.decode(errors="replace").strip()
 
 
 def _read_status() -> dict:

@@ -8,11 +8,11 @@ Wants=network-online.target
 #
 # Status and log go in /var/lib/inventory-update, which is owned by root and
 # world-readable. The API reads them from there. Root never writes anywhere the
-# inventory user could plant a symlink.
+# inventory user could plant a symlink. update.sh creates that directory.
+# (StateDirectory= won't do: systemd opens StandardOutput= before it creates
+# the state directory, so the first start fails with 209/STDOUT.)
 [Service]
 Type=oneshot
-StateDirectory=inventory-update
-StateDirectoryMode=0755
 ExecStartPre=/bin/sh -c 'echo "running $$(date -Is)" > /var/lib/inventory-update/status'
 ExecStart=/usr/local/bin/inventory-update
 ExecStopPost=/bin/sh -c 'echo "$${SERVICE_RESULT:-unknown} $$(date -Is)" > /var/lib/inventory-update/status'
