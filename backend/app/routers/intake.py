@@ -13,7 +13,7 @@ from base64 import standard_b64encode
 from typing import Annotated, Any
 
 import anthropic
-from fastapi import APIRouter, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
@@ -53,8 +53,12 @@ async def intake_status(db: DB, _: CurrentUser) -> StatusOut:
 
 SYSTEM = """\
 You catalog parts for a personal workshop inventory of tools and electronics \
-components. You get one or more photos of a single item (several photos are \
-different views of the same thing) and draft its inventory record.
+components. You get photos of a single item and draft its inventory record. \
+There are two kinds of photos:
+- Item photos: the item itself (several are different views of the same \
+thing). These are saved with the record.
+- Extra photos (optional): context only, e.g. the whole pile or bag so you can \
+count the units, or a label, package or datasheet. They are not saved.
 
 Writing style matters most. The examples are real records the owner wrote or \
 corrected. Match them closely: how names are built (word order, what goes \
@@ -74,8 +78,10 @@ keys and write values in the units the schema gives, as plain numbers when the \
 schema says number. Add other keys only when the examples do the same. Read \
 values from labels, markings and color codes; do not invent specs you cannot \
 see or reliably infer from a visible part number.
-- quantity: the number of identical units visible when you can count them, \
-otherwise 1.
+- quantity: count the identical units in the extra photos when there are \
+any, otherwise in the item photos. Count carefully; if units overlap or are \
+hidden, give your best count and say so in uncertain. If nothing can be \
+counted, 1.
 - description: what it is and what it's for, plus anything useful seen in \
 the photo (condition, markings, part numbers). Follow the examples' length.
 - uncertain: one short line on anything you guessed or couldn't read, or "" \
@@ -147,7 +153,8 @@ async def _context(db: DB, n_examples: int) -> tuple[list[Category], str]:
 async def suggest(
     db: DB,
     _: CurrentUser,
-    photos: list[UploadFile],
+    photos: Annotated[list[UploadFile] | None, File()] = None,
+    extra_photos: Annotated[list[UploadFile] | None, File()] = None,
     hint: Annotated[str, Form(max_length=500)] = "",
 ) -> SuggestionOut:
     settings = get_settings()
@@ -159,16 +166,22 @@ async def suggest(
         )
     client = claude.client_for(cfg.api_key)
 
-    if not photos:
+    photos, extra_photos = photos or [], extra_photos or []
+    if not photos and not extra_photos:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Add at least one photo")
-    if len(photos) > settings.intake_max_photos:
+    if len(photos) + len(extra_photos) > settings.intake_max_photos:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Use at most {settings.intake_max_photos} photos"
         )
 
     limit = settings.max_upload_mb * 1024 * 1024
     content: list[dict[str, Any]] = []
-    for i, photo in enumerate(photos, 1):
+    labelled = [(p, "item") for p in photos] + [(p, "extra") for p in extra_photos]
+    for i, (photo, kind) in enumerate(labelled, 1):
+        if kind == "item" and i == 1:
+            content.append({"type": "text", "text": "Item photos:"})
+        if kind == "extra" and i == len(photos) + 1:
+            content.append({"type": "text", "text": "Extra photos (context and counting only):"})
         data = await photo.read(limit + 1)
         if len(data) > limit:
             raise HTTPException(

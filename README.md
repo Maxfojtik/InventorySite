@@ -104,6 +104,10 @@ Style stays consistent because every request includes the 30 most recently edite
 plus each category's attribute schema. Whatever you correct before saving becomes an example for the
 next drafts. The location you pick is remembered between items.
 
+Photos come in two groups. **Item photos** are saved with the item, and the first one is the thumbnail.
+**Extra photos** go only to Claude and are never saved. Use them for a shot of the whole pile so Claude can count it, or for a
+label or package.
+
 Setup: open **Settings**, paste an API key from console.anthropic.com, pick the model and effort, and
 save. The key is stored in the database (so it's in the nightly `pg_dump` too) and the API never sends it
 back to the browser, only its last 4 characters. **Test connection** checks it without using tokens.

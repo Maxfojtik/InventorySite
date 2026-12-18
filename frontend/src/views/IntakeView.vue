@@ -14,11 +14,17 @@ import { useRefData } from '../refdata.js'
 const { categories, locationPaths, sortedLocations, reloadRefData } = useRefData()
 
 const status = ref({ enabled: true, max_photos: 6 })
-const photos = ref([]) // { file, url }
+// { file, url, extra }. Item photos are saved with the item (the first is the
+// thumbnail); extra photos only go to Claude, e.g. the whole pile for counting.
+const photos = ref([])
+const itemPhotos = computed(() => photos.value.filter((p) => !p.extra))
+const extraPhotos = computed(() => photos.value.filter((p) => p.extra))
+const target = ref(false) // which group the camera / file picker adds to: true = extra
 const hint = ref('')
 const cameraOpen = ref(false)
 const captureInput = ref(null)
 const fileInput = ref(null)
+const extraInput = ref(null)
 const shotsAtOpen = ref(0)
 
 const LOCATION_KEY = 'intake-location'
@@ -54,19 +60,19 @@ const fillSchemaRows = () => addSchemaRows(form.attrs, category.value)
 watch(() => form.category_id, fillSchemaRows)
 
 // --- photos ---
-function addPhoto(file) {
-  photos.value.push({ file, url: URL.createObjectURL(file) })
+function addPhoto(file, extra = target.value) {
+  photos.value.push({ file, url: URL.createObjectURL(file), extra })
   saved.value = null
 }
 
-function onFiles(ev) {
-  for (const f of ev.target.files) addPhoto(f)
+function onFiles(ev, extra = target.value) {
+  for (const f of ev.target.files) addPhoto(f, extra)
   ev.target.value = ''
 }
 
-function removePhoto(i) {
-  URL.revokeObjectURL(photos.value[i].url)
-  photos.value.splice(i, 1)
+function removePhoto(p) {
+  URL.revokeObjectURL(p.url)
+  photos.value.splice(photos.value.indexOf(p), 1)
 }
 
 function clearPhotos() {
@@ -75,7 +81,8 @@ function clearPhotos() {
 }
 onBeforeUnmount(clearPhotos)
 
-function takePhoto() {
+function takePhoto(extra = false) {
+  target.value = extra
   if (cameraSupported()) {
     shotsAtOpen.value = photos.value.length
     cameraOpen.value = true
@@ -113,7 +120,7 @@ async function suggest() {
   const seq = ++requestSeq
   try {
     const fd = new FormData()
-    for (const p of photos.value) fd.append('photos', await shrink(p.file))
+    for (const p of photos.value) fd.append(p.extra ? 'extra_photos' : 'photos', await shrink(p.file))
     if (hint.value.trim()) fd.append('hint', hint.value.trim())
     const s = await api('/intake/suggest', { method: 'POST', body: fd })
     if (seq !== requestSeq) return
@@ -143,6 +150,7 @@ function reset() {
   drafted.value = false
   clearPhotos()
   if (fileInput.value) fileInput.value.value = ''
+  if (extraInput.value) extraInput.value.value = ''
 }
 
 async function save() {
@@ -160,7 +168,7 @@ async function save() {
         attributes: toObject(form.attrs),
       },
     })
-    const { errors } = await uploadImages(item.id, photos.value.map((p) => p.file))
+    const { errors } = await uploadImages(item.id, itemPhotos.value.map((p) => p.file))
     reset()
     saved.value = item
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -191,21 +199,38 @@ onMounted(async () => {
     </p>
     <p v-if="saved" class="ok">Saved “{{ saved.name }}”. Ready for the next one.</p>
 
+    <h3 class="group-title">Item photos <span class="muted small">(saved with the item; the first is the thumbnail)</span></h3>
     <div class="photo-actions">
-      <button type="button" @click="takePhoto">Take photo</button>
+      <button type="button" @click="takePhoto(false)">Take photo</button>
       <label class="upload">
         <span class="muted small">or choose files</span>
-        <input ref="fileInput" type="file" accept="image/*" multiple @change="onFiles" />
+        <input ref="fileInput" type="file" accept="image/*" multiple @change="onFiles($event, false)" />
       </label>
-      <input ref="captureInput" type="file" accept="image/*" capture="environment" hidden @change="onFiles" />
     </div>
-
-    <div v-if="photos.length" class="shots">
-      <div v-for="(p, i) in photos" :key="p.url" class="shot">
+    <div v-if="itemPhotos.length" class="shots">
+      <div v-for="p in itemPhotos" :key="p.url" class="shot">
         <img :src="p.url" alt="" />
-        <button type="button" class="link danger small" @click="removePhoto(i)">Remove</button>
+        <button type="button" class="link small" @click="p.extra = true">To extra</button>
+        <button type="button" class="link danger small" @click="removePhoto(p)">Remove</button>
       </div>
     </div>
+
+    <h3 class="group-title">Extra photos for Claude <span class="muted small">(not saved; e.g. the whole pile so it can count them, or the label)</span></h3>
+    <div class="photo-actions">
+      <button type="button" class="secondary" @click="takePhoto(true)">Take extra photo</button>
+      <label class="upload">
+        <span class="muted small">or choose files</span>
+        <input ref="extraInput" type="file" accept="image/*" multiple @change="onFiles($event, true)" />
+      </label>
+    </div>
+    <div v-if="extraPhotos.length" class="shots">
+      <div v-for="p in extraPhotos" :key="p.url" class="shot extra">
+        <img :src="p.url" alt="" />
+        <button type="button" class="link small" @click="p.extra = false">To item</button>
+        <button type="button" class="link danger small" @click="removePhoto(p)">Remove</button>
+      </div>
+    </div>
+    <input ref="captureInput" type="file" accept="image/*" capture="environment" hidden @change="onFiles" />
     <p v-if="tooMany" class="error">Claude takes at most {{ status.max_photos }} photos at a time.</p>
 
     <div class="ask">
@@ -258,6 +283,10 @@ onMounted(async () => {
 .photo-actions .upload { flex: 1; min-width: 12rem; }
 .shots { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 .shot { display: grid; gap: 0.15rem; justify-items: center; }
+.group-title { font-size: 0.95rem; margin: 0.75rem 0 0.4rem; font-weight: 600; }
+.group-title:first-of-type { margin-top: 0; }
+button.secondary { background: transparent; color: var(--accent); }
+.shot.extra img { border-style: dashed; opacity: 0.85; }
 .shot img { width: 88px; height: 88px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
 .ask { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 .ask input { flex: 1 1 16rem; }
