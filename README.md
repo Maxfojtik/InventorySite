@@ -65,7 +65,7 @@ pct exec <CTID> -- /usr/local/bin/inventory-update   # pct exec's PATH lacks /us
 ```
 This runs `git pull --ff-only`, pip install, and `npm ci && npm run build`. Then it stops the API, runs `alembic upgrade head`, installs the new frontend and config, starts the API again, and runs a health check. If something fails after the API is stopped, it starts the API again.
 
-Or click **Update** in the web UI, then **Update now**. The page shows the live log and reloads when it's done. How it works: the API, as the unprivileged `inventory` user, writes a timestamp to `/srv/inventory/run/update-request`. `inventory-update.path` notices the change and starts `inventory-update.service` as root, which runs the same `inventory-update`. The request carries no parameters, so the button can only deploy what's on the configured branch on GitHub. That means anyone who can push to `main` can deploy to the server.
+Or open **Settings** in the web UI and click **Update now**. The page shows the live log and reloads when it's done. How it works: the API, as the unprivileged `inventory` user, writes a timestamp to `/srv/inventory/run/update-request`. `inventory-update.path` notices the change and starts `inventory-update.service` as root, which runs the same `inventory-update`. The request carries no parameters, so the button can only deploy what's on the configured branch on GitHub. That means anyone who can push to `main` can deploy to the server.
 The status and log of the last run are in `/var/lib/inventory-update/` (root-owned, readable by the API).
 If you're upgrading a CT that predates this feature, run `inventory-update` once from the shell to install the units.
 
@@ -87,6 +87,13 @@ Postgres uses peer auth over the Unix socket, so there's no DB password anywhere
 Logs: `journalctl -u inventory-api -f`.
 Admin: `inventory-cli create-user|set-password|unlock|revoke-sessions <user>`.
 
+## View and edit mode
+
+Every page load starts in **View mode**: quantities, item edits, deletes, pictures, locations and
+categories can't be changed. Click **View mode** in the top bar to switch to **Editing** (the bar gets a
+red line), and click again to lock it. Adding items on the Intake page and the Settings page work in
+either mode.
+
 ## Intake with Claude
 
 The **Intake** page drafts an item from photos. Take one or more pictures of a part, Claude
@@ -97,15 +104,12 @@ Style stays consistent because every request includes the 30 most recently edite
 plus each category's attribute schema. Whatever you correct before saving becomes an example for the
 next drafts. The location you pick is remembered between items.
 
-Setup: the API key lives only on the server, in `/etc/inventory/inventory.env`:
-
-```
-INV_ANTHROPIC_API_KEY=sk-ant-...
-```
-
-then `systemctl restart inventory-api`. Without it the page still works as a manual form.
-Optional knobs (same file): `INV_INTAKE_MODEL`, `INV_INTAKE_EFFORT` (default `medium`),
-`INV_INTAKE_STYLE_EXAMPLES` (default 30), `INV_INTAKE_MAX_PHOTOS` (default 6).
+Setup: open **Settings**, paste an API key from console.anthropic.com, pick the model and effort, and
+save. The key is stored in the database (so it's in the nightly `pg_dump` too) and the API never sends it
+back to the browser, only its last 4 characters. **Test connection** checks it without using tokens.
+Alternatively set `INV_ANTHROPIC_API_KEY` (and `INV_INTAKE_MODEL`, `INV_INTAKE_EFFORT`,
+`INV_INTAKE_STYLE_EXAMPLES`) in `/etc/inventory/inventory.env`; values saved on the Settings page win.
+`INV_INTAKE_MAX_PHOTOS` (default 6) is env-only. Without a key the page still works as a manual form.
 Photos are shrunk to 1568 px in the browser before they're sent; the originals are what get saved.
 If a draft fails with a 504 after about a minute, raise the read timeout in Nginx Proxy Manager
 (proxy host → Advanced: `proxy_read_timeout 180s;`).

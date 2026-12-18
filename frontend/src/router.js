@@ -5,7 +5,7 @@ import LoginView from './views/LoginView.vue'
 import IntakeView from './views/IntakeView.vue'
 import ItemsView from './views/ItemsView.vue'
 import LocationsView from './views/LocationsView.vue'
-import SystemView from './views/SystemView.vue'
+import SettingsView from './views/SettingsView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -14,7 +14,8 @@ const router = createRouter({
     { path: '/', name: 'items', component: ItemsView },
     { path: '/intake', name: 'intake', component: IntakeView },
     { path: '/locations', name: 'locations', component: LocationsView },
-    { path: '/system', name: 'system', component: SystemView },
+    { path: '/settings', name: 'settings', component: SettingsView },
+    { path: '/system', redirect: '/settings' },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

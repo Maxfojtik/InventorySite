@@ -159,3 +159,11 @@ td.pic { width: 64px; }
   table td { display: block; border: none; padding: 0.15rem 0; }
   table tr { display: block; border-bottom: 1px solid var(--border); padding: 0.5rem 0; }
 }
+
+/* View / Edit mode switch in the top bar */
+.mode-toggle {
+  padding: 0.25rem 0.7rem; border-radius: 999px; font-size: 0.85rem;
+  background: transparent; color: var(--muted); border-color: var(--border);
+}
+.mode-toggle.on { background: var(--danger); border-color: var(--danger); color: #fff; }
+.topbar.editing { box-shadow: inset 0 -3px 0 var(--danger); }

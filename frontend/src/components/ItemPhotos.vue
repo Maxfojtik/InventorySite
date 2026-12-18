@@ -4,8 +4,12 @@ import { api } from '../api.js'
 import { cameraSupported, uploadImages } from '../images.js'
 import CameraCapture from './CameraCapture.vue'
 
-// Picture viewer/manager for one item. Mutates item.images in place.
-const props = defineProps({ item: { type: Object, required: true } })
+// Picture viewer for one item; adding and deleting only when editable (Edit
+// mode). Mutates item.images in place.
+const props = defineProps({
+  item: { type: Object, required: true },
+  editable: { type: Boolean, default: false },
+})
 const emit = defineEmits(['close'])
 
 const current = ref(props.item.images[0] ?? null)
@@ -44,7 +48,7 @@ function onKey(e) {
 }
 
 async function remove(img) {
-  if (!confirm('Delete this picture?')) return
+  if (!props.editable || !confirm('Delete this picture?')) return
   error.value = ''
   try {
     await api(`/images/${img.id}`, { method: 'DELETE' })
@@ -73,16 +77,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <a v-if="current" :href="current.url" target="_blank" rel="noopener" class="photo-main">
         <img :src="current.url" :width="current.width" :height="current.height" :alt="item.name" />
       </a>
-      <p v-else class="muted">No pictures yet.</p>
+      <p v-else class="muted">No pictures yet.{{ editable ? '' : ' Switch on Edit mode to add some.' }}</p>
 
       <div class="thumbs">
         <div v-for="img in item.images" :key="img.id" class="thumb" :class="{ active: img.id === current?.id }">
           <img :src="img.thumb_url" alt="" loading="lazy" @click="current = img" />
-          <button class="link danger small" @click="remove(img)">Delete</button>
+          <button v-if="editable" class="link danger small" @click="remove(img)">Delete</button>
         </div>
       </div>
 
-      <div class="add-row">
+      <div v-if="editable" class="add-row">
         <button type="button" @click="takePhoto">Take photo</button>
         <label class="upload">
           <span class="muted small">or choose files</span>
@@ -95,7 +99,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <p v-if="error" class="error">{{ error }}</p>
     </div>
   </div>
-  <CameraCapture v-if="cameraOpen" @capture="(f) => upload([f])" @close="cameraOpen = false" />
+  <CameraCapture v-if="cameraOpen && editable" @capture="(f) => upload([f])" @close="cameraOpen = false" />
 </template>
 
 <style scoped>
