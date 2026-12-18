@@ -3,6 +3,8 @@ import { install, promptInstall, dismissInstall } from '../install.js'
 </script>
 
 <template>
+  <!-- keeps the end of the page scrollable above the fixed banner -->
+  <div v-if="install.showBanner" class="install-spacer" aria-hidden="true" />
   <div v-if="install.showBanner" class="install-banner" role="dialog" aria-label="Add Inventory to your home screen">
     <img src="/icons/icon-192.png" alt="" width="40" height="40" />
     <div class="install-text">
@@ -14,7 +16,9 @@ import { install, promptInstall, dismissInstall } from '../install.js'
         then <b>Add to Home Screen</b>.
       </span>
     </div>
-    <button v-if="install.canPrompt" @click="promptInstall">Install</button>
-    <button class="link" @click="dismissInstall">Not now</button>
+    <div class="install-actions">
+      <button class="link" @click="dismissInstall">Not now</button>
+      <button v-if="install.canPrompt" @click="promptInstall">Install</button>
+    </div>
   </div>
 </template>
