@@ -37,10 +37,13 @@ pct status "$CTID" &>/dev/null && die "CT $CTID already exists"
 [[ "$IP" == dhcp || -n "$GW" ]] || die "static IP needs GW=..."
 
 # --- template: newest Debian 13 standard ---
-echo ">> Finding Debian 13 template"
+ARCH="$(dpkg --print-architecture)"        # amd64 / arm64 - must match the host
+echo ">> Finding Debian 13 template ($ARCH)"
 pveam update >/dev/null
-TEMPLATE="$(pveam available --section system | awk '$2 ~ /^debian-13-standard_/ {print $2}' | sort -V | tail -1)"
-[[ -n "$TEMPLATE" ]] || die "no debian-13-standard template available"
+TEMPLATE="$(pveam available --section system \
+  | awk -v arch="$ARCH" '$2 ~ /^debian-13-standard_/ && $2 ~ ("_" arch "\\.tar") {print $2}' \
+  | sort -V | tail -1)"
+[[ -n "$TEMPLATE" ]] || die "no debian-13-standard $ARCH template available"
 if ! grep -qF "$TEMPLATE" <<<"$(pveam list "$TEMPLATE_STORAGE")"; then
   echo ">> Downloading $TEMPLATE"
   pveam download "$TEMPLATE_STORAGE" "$TEMPLATE"
