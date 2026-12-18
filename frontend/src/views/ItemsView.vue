@@ -1,8 +1,9 @@
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
+import CameraCapture from '../components/CameraCapture.vue'
 import ItemPhotos from '../components/ItemPhotos.vue'
-import { uploadImages } from '../images.js'
+import { cameraSupported, uploadImages } from '../images.js'
 import { useRefData } from '../refdata.js'
 
 const { categories, locationPaths, sortedLocations, reloadRefData } = useRefData()
@@ -13,10 +14,38 @@ const filters = reactive({ q: '', location_id: '', category_id: '' })
 
 const blank = () => ({ name: '', description: '', quantity: 1, category_id: '', location_id: '', attrs: '' })
 const form = reactive(blank())
-const newFiles = ref([])
+const newFiles = ref([]) // chosen with the file picker
 const fileInput = ref(null)
+const shots = ref([]) // { file, url } taken with the camera, uploaded on Add
+const cameraOpen = ref(false)
+const captureInput = ref(null)
 const saving = ref(false)
 const photosFor = ref(null) // item whose picture dialog is open
+
+function takePhoto() {
+  if (cameraSupported()) cameraOpen.value = true
+  else captureInput.value?.click() // phone's own camera app
+}
+
+function addShot(file) {
+  shots.value.push({ file, url: URL.createObjectURL(file) })
+}
+
+function onCaptureInput(ev) {
+  for (const f of ev.target.files) addShot(f)
+  ev.target.value = ''
+}
+
+function removeShot(i) {
+  URL.revokeObjectURL(shots.value[i].url)
+  shots.value.splice(i, 1)
+}
+
+function clearShots() {
+  shots.value.forEach((s) => URL.revokeObjectURL(s.url))
+  shots.value = []
+}
+onBeforeUnmount(clearShots)
 
 // "diameter: 1.25" per line → { diameter: 1.25 }
 function parseAttrs(text) {
@@ -61,9 +90,10 @@ async function create() {
         attributes: parseAttrs(form.attrs),
       },
     })
-    const { errors } = await uploadImages(item.id, newFiles.value)
+    const { errors } = await uploadImages(item.id, [...newFiles.value, ...shots.value.map((s) => s.file)])
     Object.assign(form, blank())
     newFiles.value = []
+    clearShots()
     if (fileInput.value) fileInput.value.value = ''
     await load()
     if (errors.length) error.value = `Item added, but some pictures failed: ${errors.join('; ')}`
@@ -117,10 +147,20 @@ onMounted(async () => {
         Attributes <span class="muted">(one per line, <code>key: value</code>)</span>
         <textarea v-model="form.attrs" rows="2" placeholder="diameter: 1.25&#10;arbor: 7/16 hex" />
       </label>
-      <label class="span4">
-        Pictures <span class="muted">(optional)</span>
-        <input ref="fileInput" type="file" accept="image/*" multiple @change="newFiles = [...$event.target.files]" />
-      </label>
+      <div class="span4 pics-field">
+        <span class="pics-label">Pictures <span class="muted">(optional)</span></span>
+        <div class="pics-row">
+          <button type="button" @click="takePhoto">Take photo</button>
+          <input ref="fileInput" type="file" accept="image/*" multiple aria-label="Choose picture files" @change="newFiles = [...$event.target.files]" />
+          <input ref="captureInput" type="file" accept="image/*" capture="environment" hidden @change="onCaptureInput" />
+        </div>
+        <div v-if="shots.length" class="shots">
+          <div v-for="(s, i) in shots" :key="s.url" class="shot">
+            <img :src="s.url" alt="" />
+            <button type="button" class="link danger small" @click="removeShot(i)">Remove</button>
+          </div>
+        </div>
+      </div>
       <div class="span4"><button type="submit" :disabled="saving">{{ saving ? 'Saving…' : 'Add' }}</button></div>
     </form>
   </section>
@@ -173,4 +213,14 @@ onMounted(async () => {
   </section>
 
   <ItemPhotos v-if="photosFor" :item="photosFor" @close="photosFor = null" />
+  <CameraCapture v-if="cameraOpen" @capture="addShot" @close="cameraOpen = false" />
 </template>
+
+<style scoped>
+.pics-field { display: grid; gap: 0.25rem; font-size: 0.9rem; }
+.pics-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.pics-row input[type='file'] { flex: 1; min-width: 12rem; }
+.shots { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
+.shot { display: grid; gap: 0.15rem; justify-items: center; }
+.shot img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+</style>

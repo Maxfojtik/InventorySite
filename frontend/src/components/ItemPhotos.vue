@@ -1,27 +1,46 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api.js'
-import { uploadImages } from '../images.js'
+import { cameraSupported, uploadImages } from '../images.js'
+import CameraCapture from './CameraCapture.vue'
 
 // Picture viewer/manager for one item. Mutates item.images in place.
 const props = defineProps({ item: { type: Object, required: true } })
 const emit = defineEmits(['close'])
 
 const current = ref(props.item.images[0] ?? null)
-const busy = ref(false)
+const pending = ref(0) // uploads in flight
+const busy = computed(() => pending.value > 0)
 const error = ref('')
+const cameraOpen = ref(false)
+const captureInput = ref(null)
 
-async function onFiles(ev) {
-  const files = [...ev.target.files]
-  ev.target.value = ''
+async function upload(files) {
   if (!files.length) return
-  busy.value = true
-  error.value = ''
+  pending.value += files.length
   const { added, errors } = await uploadImages(props.item.id, files)
+  pending.value -= files.length
   props.item.images.push(...added)
   if (added.length) current.value = added[added.length - 1]
-  error.value = errors.join('; ')
-  busy.value = false
+  if (errors.length) error.value = errors.join('; ')
+}
+
+function onFiles(ev) {
+  const files = [...ev.target.files]
+  ev.target.value = ''
+  error.value = ''
+  upload(files)
+}
+
+function takePhoto() {
+  error.value = ''
+  // In-app viewfinder where possible; otherwise the phone's own camera app.
+  if (cameraSupported()) cameraOpen.value = true
+  else captureInput.value?.click()
+}
+
+function onKey(e) {
+  if (e.key === 'Escape' && !cameraOpen.value) emit('close')
 }
 
 async function remove(img) {
@@ -39,9 +58,6 @@ async function remove(img) {
   if (current.value?.id === img.id) current.value = list[Math.min(i, list.length - 1)] ?? null
 }
 
-function onKey(e) {
-  if (e.key === 'Escape') emit('close')
-}
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
@@ -66,11 +82,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </div>
       </div>
 
-      <label class="upload">
-        <span>{{ busy ? 'Uploading…' : 'Add pictures' }}</span>
-        <input type="file" accept="image/*" multiple :disabled="busy" @change="onFiles" />
-      </label>
+      <div class="add-row">
+        <button type="button" @click="takePhoto">Take photo</button>
+        <label class="upload">
+          <span class="muted small">or choose files</span>
+          <input type="file" accept="image/*" multiple @change="onFiles" />
+        </label>
+        <span v-if="busy" class="muted small">Uploading {{ pending }}…</span>
+      </div>
+      <!-- Fallback when the in-app camera isn't available: opens the camera app directly -->
+      <input ref="captureInput" type="file" accept="image/*" capture="environment" hidden @change="onFiles" />
       <p v-if="error" class="error">{{ error }}</p>
     </div>
   </div>
+  <CameraCapture v-if="cameraOpen" @capture="(f) => upload([f])" @close="cameraOpen = false" />
 </template>
+
+<style scoped>
+.add-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.add-row .upload { flex: 1; min-width: 12rem; }
+</style>
