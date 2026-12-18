@@ -1,0 +1,32 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Read from environment variables (prefix INV_) or backend/.env in dev.
+
+    In the LXC these come from /etc/inventory/inventory.env via systemd.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="INV_", env_file=".env", extra="ignore")
+
+    # postgresql+asyncpg://user:pass@host:5432/db
+    # In the LXC: unix socket + peer auth, no password:
+    #   postgresql+asyncpg://inventory@/inventory?host=/var/run/postgresql
+    database_url: str = "postgresql+asyncpg://inventory:inventory@localhost:5432/inventory"
+
+    debug: bool = False  # enables /api/docs; never on in prod
+
+    session_cookie_name: str = "inv_session"
+    session_ttl_hours: int = 24 * 14
+    cookie_secure: bool = True  # set False only for local http dev
+
+    # Per-account lockout after repeated failed logins
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
