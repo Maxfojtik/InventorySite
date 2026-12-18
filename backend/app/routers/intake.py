@@ -82,8 +82,9 @@ see or reliably infer from a visible part number.
 any, otherwise in the item photos. Count carefully; if units overlap or are \
 hidden, give your best count and say so in uncertain. If nothing can be \
 counted, 1.
-- description: what it is and what it's for, plus anything useful seen in \
-the photo (condition, markings, part numbers). Follow the examples' length.
+- description: describe the item itself: what it is, plus what's visible in \
+the photo (type, size, material, condition, markings, part numbers). Do not \
+say what it is used for or suggest uses or projects. Follow the examples' length.
 - uncertain: one short line on anything you guessed or couldn't read, or "" \
 if nothing.
 """
