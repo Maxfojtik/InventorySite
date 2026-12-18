@@ -61,7 +61,7 @@ Schema change: edit `backend/app/models.py`, then
 ### Updating
 
 ```bash
-pct exec <CTID> -- inventory-update
+pct exec <CTID> -- /usr/local/bin/inventory-update   # pct exec's PATH lacks /usr/local/bin
 ```
 This runs `git pull --ff-only`, pip install, and `npm ci && npm run build`. Then it stops the API, runs `alembic upgrade head`, installs the new frontend and config, starts the API again, and runs a health check. If something fails after the API is stopped, it starts the API again.
 

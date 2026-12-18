@@ -1,6 +1,7 @@
 <script setup>
 import { useRouter } from 'vue-router'
 import { auth, logout } from './auth.js'
+import InstallBanner from './components/InstallBanner.vue'
 
 const router = useRouter()
 
@@ -25,4 +26,5 @@ async function doLogout() {
   <main>
     <RouterView />
   </main>
+  <InstallBanner v-if="auth.user" />
 </template>

@@ -122,6 +122,20 @@ td.pic { width: 64px; }
 .small { font-size: 0.85rem; }
 .error { color: var(--danger); margin: 0.25rem 0; }
 
+/* "Add to home screen" banner */
+.install-banner {
+  position: fixed; left: 0.75rem; right: 0.75rem; z-index: 50;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  max-width: 560px; margin: 0 auto;
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.75rem; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.install-banner img { border-radius: 9px; flex: none; }
+.install-text { flex: 1; display: grid; gap: 0.15rem; font-size: 0.9rem; }
+.install-banner button { flex: none; }
+.share-icon { width: 0.85em; height: 1.05em; vertical-align: -0.15em; color: var(--accent); }
+
 @media (max-width: 700px) {
   .grid { grid-template-columns: 1fr 1fr; }
   .span4 { grid-column: span 2; }
