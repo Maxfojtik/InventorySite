@@ -16,6 +16,7 @@ async function doLogout() {
     <nav>
       <RouterLink to="/">Items</RouterLink>
       <RouterLink to="/locations">Locations &amp; categories</RouterLink>
+      <RouterLink to="/system">Update</RouterLink>
     </nav>
     <span class="spacer" />
     <span class="muted">{{ auth.user.username }}</span>

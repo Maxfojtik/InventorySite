@@ -10,6 +10,7 @@ deploy/
   lxc/bootstrap.sh        run inside the CT once (idempotent)
   lxc/update.sh           installed as `inventory-update`: pull, migrate, build, restart
   lxc/*.service|*.timer   API service, nightly pg_dump
+  lxc/inventory-update.*  web-triggered self-update (path unit + root oneshot)
   lxc/nginx-inventory.conf
 ```
 
@@ -62,7 +63,11 @@ Schema change: edit `backend/app/models.py`, then
 ```bash
 pct exec <CTID> -- inventory-update
 ```
-This runs `git pull --ff-only`, pip install, `alembic upgrade head`, `npm ci && npm run build`, and restarts the API, then runs a health check.
+This runs `git pull --ff-only`, pip install, and `npm ci && npm run build`. Then it stops the API, runs `alembic upgrade head`, installs the new frontend and config, starts the API again, and runs a health check. If something fails after the API is stopped, it starts the API again.
+
+Or click **Update** in the web UI, then **Update now**. The page shows the live log and reloads when it's done. How it works: the API, as the unprivileged `inventory` user, writes a timestamp to `/srv/inventory/run/update-request`. `inventory-update.path` notices the change and starts `inventory-update.service` as root, which runs the same `inventory-update`. The request carries no parameters, so the button can only deploy what's on the configured branch on GitHub. That means anyone who can push to `main` can deploy to the server.
+The status and log of the last run are in `/var/lib/inventory-update/` (root-owned, readable by the API).
+If you're upgrading a CT that predates this feature, run `inventory-update` once from the shell to install the units.
 
 ### Layout inside the CT
 

@@ -1,0 +1,13 @@
+[Unit]
+Description=Run inventory-update when the web UI requests it
+
+# The API (user inventory) can only write this one file. It passes no
+# arguments: an update always deploys the configured branch from GitHub.
+# PathModified (not PathExists) means root never has to delete or write
+# anything in the app-writable directory.
+[Path]
+PathModified=/srv/inventory/run/update-request
+Unit=inventory-update.service
+
+[Install]
+WantedBy=multi-user.target

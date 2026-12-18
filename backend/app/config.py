@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     max_upload_mb: int = 20  # nginx client_max_body_size must be larger
     max_images_per_item: int = 20
 
+    # Self-update from the web UI (see deploy/lxc/inventory-update.*).
+    src_dir: Path = Path("/opt/inventory/src")  # git checkout
+    update_trigger: Path = Path("/srv/inventory/run/update-request")  # written by the API
+    update_state_dir: Path = Path("/var/lib/inventory-update")  # status + log, root-owned
+
 
 @lru_cache
 def get_settings() -> Settings:
