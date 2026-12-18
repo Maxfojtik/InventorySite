@@ -115,3 +115,19 @@ class ItemImage(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class AppSetting(Base):
+    """Settings changed from the web UI (Settings page), e.g. the Claude API key.
+
+    Secrets stored here are never returned by the API, but they do end up in
+    the nightly pg_dump, so keep the backups as private as the database.
+    """
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )

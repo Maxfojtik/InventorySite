@@ -18,33 +18,13 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from .. import media
+from .. import claude, media
 from ..config import get_settings
 from ..deps import DB, CurrentUser
 from ..models import Category, Item
 
 router = APIRouter(prefix="/api/intake", tags=["intake"])
 log = logging.getLogger(__name__)
-
-_client: anthropic.AsyncAnthropic | None = None
-
-
-def _get_client() -> anthropic.AsyncAnthropic:
-    global _client
-    settings = get_settings()
-    if settings.anthropic_api_key is None:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Claude isn't set up on the server (INV_ANTHROPIC_API_KEY is missing).",
-        )
-    if _client is None:
-        _client = anthropic.AsyncAnthropic(
-            api_key=settings.anthropic_api_key.get_secret_value(),
-            timeout=settings.intake_timeout_s,
-            max_retries=1,
-        )
-    return _client
-
 
 class AttributeOut(BaseModel):
     key: str
@@ -66,9 +46,9 @@ class StatusOut(BaseModel):
 
 
 @router.get("/status", response_model=StatusOut)
-async def intake_status(_: CurrentUser) -> StatusOut:
-    s = get_settings()
-    return StatusOut(enabled=s.anthropic_api_key is not None, max_photos=s.intake_max_photos)
+async def intake_status(db: DB, _: CurrentUser) -> StatusOut:
+    cfg = await claude.load_config(db)
+    return StatusOut(enabled=cfg.api_key is not None, max_photos=get_settings().intake_max_photos)
 
 
 SYSTEM = """\
@@ -127,12 +107,11 @@ def _schema(category_names: list[str]) -> dict[str, Any]:
     }
 
 
-async def _context(db: DB) -> tuple[list[Category], str]:
-    settings = get_settings()
+async def _context(db: DB, n_examples: int) -> tuple[list[Category], str]:
     categories = list(await db.scalars(select(Category).order_by(Category.name)))
     recent = list(
         await db.scalars(
-            select(Item).order_by(Item.updated_at.desc()).limit(settings.intake_style_examples)
+            select(Item).order_by(Item.updated_at.desc()).limit(n_examples)
         )
     )
     recent.reverse()  # oldest first, newest last (closest to the photos)
@@ -172,7 +151,13 @@ async def suggest(
     hint: Annotated[str, Form(max_length=500)] = "",
 ) -> SuggestionOut:
     settings = get_settings()
-    client = _get_client()
+    cfg = await claude.load_config(db)
+    if cfg.api_key is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Claude isn't set up yet. Add an API key on the Settings page.",
+        )
+    client = claude.client_for(cfg.api_key)
 
     if not photos:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Add at least one photo")
@@ -205,29 +190,31 @@ async def suggest(
             }
         )
 
-    categories, context = await _context(db)
+    categories, context = await _context(db, cfg.style_examples)
     prompt = context + "\n\nDraft the inventory record for the item in these photos."
     if hint.strip():
         prompt += f"\n\n<owner_note>\n{hint.strip()}\n</owner_note>"
     content.append({"type": "text", "text": prompt})
 
+    params: dict[str, Any] = {
+        "model": cfg.model,
+        "max_tokens": 16000,
+        "system": SYSTEM,
+        "messages": [{"role": "user", "content": content}],
+        "output_config": {
+            "effort": cfg.effort,
+            "format": {"type": "json_schema", "schema": _schema([c.name for c in categories])},
+        },
+    }
+    if cfg.model in claude.FALLBACK_MODELS:
+        # If a safety classifier declines, retry on the server's default fallback model.
+        params["betas"] = ["server-side-fallback-2026-07-01"]
+        params["fallbacks"] = "default"
     try:
-        resp = await client.beta.messages.create(
-            model=settings.intake_model,
-            max_tokens=16000,
-            system=SYSTEM,
-            messages=[{"role": "user", "content": content}],
-            output_config={
-                "effort": settings.intake_effort,
-                "format": {"type": "json_schema", "schema": _schema([c.name for c in categories])},
-            },
-            # If a safety classifier declines, retry on the server's default fallback model.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        )
+        resp = await client.beta.messages.create(**params)
     except anthropic.AuthenticationError:
         log.error("Anthropic rejected the API key")
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The server's Claude API key was rejected")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The Claude API key was rejected. Check it on the Settings page.")
     except anthropic.RateLimitError:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Claude is rate limited; try again shortly")
     except anthropic.APITimeoutError:

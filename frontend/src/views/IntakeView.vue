@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
+import { addSchemaRows, toObject } from '../attrs.js'
+import AttributeRows from '../components/AttributeRows.vue'
 import CameraCapture from '../components/CameraCapture.vue'
 import { cameraSupported, uploadImages } from '../images.js'
 import { useRefData } from '../refdata.js'
@@ -47,21 +49,9 @@ watch(
 )
 
 // When a category is picked, add empty rows for its schema fields that are missing.
-function addSchemaRows() {
-  const cat = categories.value.find((c) => c.id === form.category_id)
-  if (!cat) return
-  const have = new Set(form.attrs.map((a) => a.key))
-  for (const key of Object.keys(cat.attribute_schema || {})) {
-    if (!have.has(key)) form.attrs.push({ key, value: '' })
-  }
-}
-watch(() => form.category_id, addSchemaRows)
-
-function schemaHint(key) {
-  const cat = categories.value.find((c) => c.id === form.category_id)
-  const f = cat?.attribute_schema?.[key]
-  return f?.unit ? f.unit : ''
-}
+const category = computed(() => categories.value.find((c) => c.id === form.category_id))
+const fillSchemaRows = () => addSchemaRows(form.attrs, category.value)
+watch(() => form.category_id, fillSchemaRows)
 
 // --- photos ---
 function addPhoto(file) {
@@ -132,7 +122,7 @@ async function suggest() {
     form.description = s.description
     form.attrs = s.attributes.map((a) => ({ ...a }))
     form.category_id = s.category_id ?? ''
-    addSchemaRows()
+    fillSchemaRows()
     uncertain.value = s.uncertain
     drafted.value = true
   } catch (e) {
@@ -143,16 +133,6 @@ async function suggest() {
 }
 
 // --- save ---
-function attrsObject() {
-  const out = {}
-  for (const { key, value } of form.attrs) {
-    const k = key.trim()
-    const v = String(value).trim()
-    if (!k || v === '') continue
-    out[k] = !Number.isNaN(Number(v)) ? Number(v) : v
-  }
-  return out
-}
 
 function reset() {
   requestSeq++
@@ -177,7 +157,7 @@ async function save() {
         quantity: Number(form.quantity),
         category_id: form.category_id || null,
         location_id: form.location_id || null,
-        attributes: attrsObject(),
+        attributes: toObject(form.attrs),
       },
     })
     const { errors } = await uploadImages(item.id, photos.value.map((p) => p.file))
@@ -260,15 +240,7 @@ onMounted(async () => {
         <textarea v-model="form.description" class="prose" rows="3" :disabled="thinking" />
       </label>
 
-      <div class="span4 attrs">
-        <span class="attrs-label">Attributes</span>
-        <div v-for="(a, i) in form.attrs" :key="i" class="attr-row">
-          <input v-model="a.key" placeholder="key" aria-label="Attribute name" :disabled="thinking" />
-          <input v-model="a.value" :placeholder="schemaHint(a.key) || 'value'" aria-label="Attribute value" :disabled="thinking" />
-          <button type="button" class="link danger small" @click="form.attrs.splice(i, 1)">Remove</button>
-        </div>
-        <button type="button" class="link small add-attr" @click="form.attrs.push({ key: '', value: '' })">+ Add attribute</button>
-      </div>
+      <AttributeRows class="span4" :rows="form.attrs" :schema="category?.attribute_schema" :disabled="thinking" />
 
       <p v-if="error" class="span4 error">{{ error }}</p>
       <div class="span4 actions">
@@ -291,9 +263,6 @@ onMounted(async () => {
 .ask input { flex: 1 1 16rem; }
 .span3 { grid-column: span 3; }
 textarea.prose { font-family: inherit; }
-.attrs { display: grid; gap: 0.4rem; font-size: 0.9rem; }
-.attr-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 0.5rem; align-items: center; }
-.add-attr { justify-self: start; }
 .actions { display: flex; align-items: center; gap: 1rem; }
 .note { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 6px; font-size: 0.9rem; }
 .ok { color: var(--accent); margin: 0 0 0.75rem; }
