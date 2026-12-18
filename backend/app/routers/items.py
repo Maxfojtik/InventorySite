@@ -3,7 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
+from .. import media
 from ..deps import DB, CurrentUser
 from ..models import Item
 from ..schemas import ItemIn, ItemOut, ItemPatch
@@ -53,7 +55,7 @@ async def create_item(body: ItemIn, db: DB, _: CurrentUser) -> Item:
     item = Item(**body.model_dump())
     db.add(item)
     await _commit_or_400(db)
-    await db.refresh(item, ["category", "location", "created_at", "updated_at"])
+    await db.refresh(item, ["category", "location", "images", "created_at", "updated_at"])
     return item
 
 
@@ -74,5 +76,7 @@ async def delete_item(item_id: int, db: DB, _: CurrentUser) -> None:
     item = await db.get(Item, item_id)
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
+    keys = [img.key for img in item.images]
     await db.delete(item)
     await db.commit()
+    await run_in_threadpool(media.delete_files, *keys)

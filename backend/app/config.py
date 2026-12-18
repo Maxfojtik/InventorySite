@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,6 +26,11 @@ class Settings(BaseSettings):
     # Per-account lockout after repeated failed logins
     max_failed_logins: int = 5
     lockout_minutes: int = 15
+
+    # Item pictures. In the LXC this is a bind mount of the DATA ZFS pool.
+    media_dir: Path = Path("/srv/inventory/media")
+    max_upload_mb: int = 20  # nginx client_max_body_size must be larger
+    max_images_per_item: int = 20
 
 
 @lru_cache

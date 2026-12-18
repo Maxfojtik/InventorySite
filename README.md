@@ -74,6 +74,9 @@ This runs `git pull --ff-only`, pip install, `alembic upgrade head`, `npm ci && 
 | `/etc/nginx/inventory-realip.conf` | trusted proxy IPs (local; not overwritten by updates) |
 | `/var/www/inventory` | built frontend |
 | `/srv/inventory/backups` | nightly `pg_dump -Fc`, 14 days |
+| `/srv/inventory/media` | item pictures (`<key>.webp` + `<key>_thumb.webp`). Bind-mount it from bulk storage, e.g. `pct set <CTID> -mp0 /DATA/inventory-media,mp=/srv/inventory/media`. vzdump skips bind mounts, so back that dataset up separately (ZFS snapshots or another job). |
+
+Pictures are re-encoded to WebP on upload (max 2048 px, plus a 320 px thumbnail). That strips EXIF, GPS included. They're served only to logged-in users through `/api/images/<id>`. Limits: `INV_MAX_UPLOAD_MB` (default 20) and `INV_MAX_IMAGES_PER_ITEM` (default 20).
 
 Postgres uses peer auth over the Unix socket, so there's no DB password anywhere.
 Logs: `journalctl -u inventory-api -f`.

@@ -1,6 +1,8 @@
 <script setup>
 import { onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
+import ItemPhotos from '../components/ItemPhotos.vue'
+import { uploadImages } from '../images.js'
 import { useRefData } from '../refdata.js'
 
 const { categories, locationPaths, sortedLocations, reloadRefData } = useRefData()
@@ -11,6 +13,10 @@ const filters = reactive({ q: '', location_id: '', category_id: '' })
 
 const blank = () => ({ name: '', description: '', quantity: 1, category_id: '', location_id: '', attrs: '' })
 const form = reactive(blank())
+const newFiles = ref([])
+const fileInput = ref(null)
+const saving = ref(false)
+const photosFor = ref(null) // item whose picture dialog is open
 
 // "diameter: 1.25" per line → { diameter: 1.25 }
 function parseAttrs(text) {
@@ -42,8 +48,9 @@ watch(filters, () => {
 
 async function create() {
   error.value = ''
+  saving.value = true
   try {
-    await api('/items', {
+    const item = await api('/items', {
       method: 'POST',
       body: {
         name: form.name,
@@ -54,10 +61,16 @@ async function create() {
         attributes: parseAttrs(form.attrs),
       },
     })
+    const { errors } = await uploadImages(item.id, newFiles.value)
     Object.assign(form, blank())
+    newFiles.value = []
+    if (fileInput.value) fileInput.value.value = ''
     await load()
+    if (errors.length) error.value = `Item added, but some pictures failed: ${errors.join('; ')}`
   } catch (e) {
     error.value = e.message
+  } finally {
+    saving.value = false
   }
 }
 
@@ -104,7 +117,11 @@ onMounted(async () => {
         Attributes <span class="muted">(one per line, <code>key: value</code>)</span>
         <textarea v-model="form.attrs" rows="2" placeholder="diameter: 1.25&#10;arbor: 7/16 hex" />
       </label>
-      <div class="span4"><button type="submit">Add</button></div>
+      <label class="span4">
+        Pictures <span class="muted">(optional)</span>
+        <input ref="fileInput" type="file" accept="image/*" multiple @change="newFiles = [...$event.target.files]" />
+      </label>
+      <div class="span4"><button type="submit" :disabled="saving">{{ saving ? 'Saving…' : 'Add' }}</button></div>
     </form>
   </section>
 
@@ -123,10 +140,17 @@ onMounted(async () => {
     <p v-if="error" class="error">{{ error }}</p>
     <table v-if="items.length">
       <thead>
-        <tr><th>Name</th><th>Qty</th><th>Category</th><th>Location</th><th>Attributes</th><th /></tr>
+        <tr><th /><th>Name</th><th>Qty</th><th>Category</th><th>Location</th><th>Attributes</th><th /></tr>
       </thead>
       <tbody>
         <tr v-for="item in items" :key="item.id">
+          <td class="pic">
+            <button class="pic-btn" :title="item.images.length ? 'Pictures' : 'Add a picture'" @click="photosFor = item">
+              <img v-if="item.images.length" :src="item.images[0].thumb_url" alt="" loading="lazy" />
+              <span v-else class="muted">+</span>
+              <span v-if="item.images.length > 1" class="pic-count">{{ item.images.length }}</span>
+            </button>
+          </td>
           <td>
             {{ item.name }}
             <div v-if="item.description" class="muted small">{{ item.description }}</div>
@@ -147,4 +171,6 @@ onMounted(async () => {
     </table>
     <p v-else class="muted">No items.</p>
   </section>
+
+  <ItemPhotos v-if="photosFor" :item="photosFor" @close="photosFor = null" />
 </template>

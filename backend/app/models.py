@@ -88,3 +88,30 @@ class Item(TimestampMixin, Base):
 
     category: Mapped[Category | None] = relationship(lazy="joined")
     location: Mapped[Location | None] = relationship(lazy="joined")
+    images: Mapped[list["ItemImage"]] = relationship(
+        lazy="selectin",
+        order_by="ItemImage.id",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class ItemImage(Base):
+    """A picture of an item. Files live in settings.media_dir as
+    <key>.webp (full, max 2048px) and <key>_thumb.webp (max 320px), re-encoded
+    on upload so no user-supplied bytes are ever served back."""
+
+    __tablename__ = "item_images"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("items.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    # Random hex; the only thing used to build file paths.
+    key: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

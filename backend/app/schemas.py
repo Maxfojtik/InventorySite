@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 class ORM(BaseModel):
@@ -64,6 +64,22 @@ class ItemPatch(BaseModel):
     attributes: dict[str, Any] | None = None
 
 
+class ImageOut(ORM):
+    id: int
+    width: int
+    height: int
+
+    @computed_field
+    @property
+    def url(self) -> str:
+        return f"/api/images/{self.id}"
+
+    @computed_field
+    @property
+    def thumb_url(self) -> str:
+        return f"/api/images/{self.id}/thumb"
+
+
 class ItemOut(ORM):
     id: int
     name: str
@@ -72,5 +88,6 @@ class ItemOut(ORM):
     category: CategoryOut | None
     location: LocationOut | None
     attributes: dict[str, Any]
+    images: list[ImageOut]
     created_at: datetime
     updated_at: datetime

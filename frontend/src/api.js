@@ -24,14 +24,16 @@ export async function api(path, { method = 'GET', body, params } = {}) {
     if ([...qs].length) url += `?${qs}`
   }
 
+  // FormData (file uploads) goes as-is so the browser sets the multipart boundary.
+  const isForm = body instanceof FormData
   const res = await fetch(url, {
     method,
     credentials: 'same-origin',
     headers: {
       'X-Requested-With': 'inventory',
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
   })
 
   if (res.status === 204) return null
