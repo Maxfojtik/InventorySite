@@ -87,6 +87,29 @@ Postgres uses peer auth over the Unix socket, so there's no DB password anywhere
 Logs: `journalctl -u inventory-api -f`.
 Admin: `inventory-cli create-user|set-password|unlock|revoke-sessions <user>`.
 
+## Intake with Claude
+
+The **Intake** page drafts an item from photos. Take one or more pictures of a part, Claude
+(`claude-opus-5-5` through the Anthropic API) fills in the name, category, quantity, description and
+attributes, you fix anything in the text boxes, and **Save item** stores it with the photos.
+
+Style stays consistent because every request includes the 30 most recently edited items as examples,
+plus each category's attribute schema. Whatever you correct before saving becomes an example for the
+next drafts. The location you pick is remembered between items.
+
+Setup: the API key lives only on the server, in `/etc/inventory/inventory.env`:
+
+```
+INV_ANTHROPIC_API_KEY=sk-ant-...
+```
+
+then `systemctl restart inventory-api`. Without it the page still works as a manual form.
+Optional knobs (same file): `INV_INTAKE_MODEL`, `INV_INTAKE_EFFORT` (default `medium`),
+`INV_INTAKE_STYLE_EXAMPLES` (default 30), `INV_INTAKE_MAX_PHOTOS` (default 6).
+Photos are shrunk to 1568 px in the browser before they're sent; the originals are what get saved.
+If a draft fails with a 504 after about a minute, raise the read timeout in Nginx Proxy Manager
+(proxy host → Advanced: `proxy_read_timeout 180s;`).
+
 ## Security model
 
 - No sign-up page. Users are created with the CLI.

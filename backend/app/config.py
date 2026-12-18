@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +32,15 @@ class Settings(BaseSettings):
     media_dir: Path = Path("/srv/inventory/media")
     max_upload_mb: int = 20  # nginx client_max_body_size must be larger
     max_images_per_item: int = 20
+
+    # Intake page: Claude fills in item fields from photos. Leave the key unset
+    # to turn the feature off. Server-side only; never sent to the browser.
+    anthropic_api_key: SecretStr | None = None
+    intake_model: str = "claude-opus-5-5"
+    intake_effort: str = "medium"  # low | medium | high | xhigh | max
+    intake_style_examples: int = 30  # recently edited items shown to Claude as style examples
+    intake_max_photos: int = 6
+    intake_timeout_s: float = 120.0  # nginx proxy_read_timeout for /api/intake/ must be larger
 
     # Self-update from the web UI (see deploy/lxc/inventory-update.*).
     src_dir: Path = Path("/opt/inventory/src")  # git checkout

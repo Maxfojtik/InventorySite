@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .config import get_settings
-from .routers import auth, health, images, items, locations, system
+from .routers import auth, health, images, intake, items, locations, system
 
 settings = get_settings()
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -39,5 +39,6 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(items.router)
 app.include_router(images.router)
+app.include_router(intake.router)
 app.include_router(locations.router)
 app.include_router(system.router)

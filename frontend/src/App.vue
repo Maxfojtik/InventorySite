@@ -16,6 +16,7 @@ async function doLogout() {
     <strong class="brand">Inventory</strong>
     <nav>
       <RouterLink to="/">Items</RouterLink>
+      <RouterLink to="/intake">Intake</RouterLink>
       <RouterLink to="/locations">Locations &amp; categories</RouterLink>
       <RouterLink to="/system">Update</RouterLink>
     </nav>

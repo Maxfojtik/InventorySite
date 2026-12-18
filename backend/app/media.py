@@ -45,11 +45,8 @@ def _encode(im: Image.Image, max_px: int, quality: int, icc: bytes | None) -> tu
     return buf.getvalue(), out
 
 
-def process(data: bytes) -> Processed:
-    """Decode an uploaded image and produce the full-size and thumbnail WebPs.
-
-    CPU-bound: call it from a worker thread.
-    """
+def _decode(data: bytes, draft_px: int) -> tuple[Image.Image, bytes | None]:
+    """Validate and decode an upload. Returns the EXIF-rotated image and its ICC profile."""
     try:
         with Image.open(BytesIO(data)) as src:
             if src.format not in ALLOWED_FORMATS:
@@ -61,7 +58,7 @@ def process(data: bytes) -> Processed:
             # Let libjpeg decode at 1/2, 1/4 or 1/8 scale when that still
             # leaves at least 2x the output size. A 48 MP phone photo then
             # needs ~36 MB of RAM instead of ~150 MB. No-op for other formats.
-            src.draft(None, (FULL_MAX_PX * 2, FULL_MAX_PX * 2))
+            src.draft(None, (draft_px, draft_px))
             im = ImageOps.exif_transpose(src)  # loads pixel data; returns a copy
     except BadImage:
         raise
@@ -71,7 +68,15 @@ def process(data: bytes) -> Processed:
         raise BadImage("Not a supported image file")
     except (OSError, SyntaxError, ValueError, EOFError):
         raise BadImage("Image file is corrupt or truncated")
+    return im, icc
 
+
+def process(data: bytes) -> Processed:
+    """Decode an uploaded image and produce the full-size and thumbnail WebPs.
+
+    CPU-bound: call it from a worker thread.
+    """
+    im, icc = _decode(data, FULL_MAX_PX * 2)
     has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
     target = "RGBA" if has_alpha else "RGB"
     if im.mode != target:
@@ -80,6 +85,22 @@ def process(data: bytes) -> Processed:
     full, full_im = _encode(im, FULL_MAX_PX, 85, icc)
     thumb, _ = _encode(im, THUMB_MAX_PX, 80, icc)
     return Processed(full=full, thumb=thumb, width=full_im.width, height=full_im.height)
+
+
+VISION_MAX_PX = 1568  # Claude downsizes anything larger, so sending more only adds upload time
+
+
+def for_vision(data: bytes) -> bytes:
+    """Re-encode an upload as a JPEG sized for Claude's vision input.
+
+    Nothing is stored. CPU-bound: call it from a worker thread.
+    """
+    im, _ = _decode(data, VISION_MAX_PX * 2)
+    im = im.convert("RGB")
+    im.thumbnail((VISION_MAX_PX, VISION_MAX_PX), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    im.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
 
 
 def new_key() -> str:
