@@ -58,7 +58,7 @@ onMounted(async () => {
         <img v-if="co.item.images.length" :src="co.item.images[0].thumb_url" alt="" class="thumb" loading="lazy" />
         <span v-else class="thumb" />
         <div class="body">
-          <strong>{{ co.item.name }}</strong>{{ co.quantity > 1 ? ` ×${co.quantity}` : '' }}
+          <RouterLink :to="`/items/${co.item.id}`" class="item-link"><strong>{{ co.item.name }}</strong></RouterLink>{{ co.quantity > 1 ? ` ×${co.quantity}` : '' }}
           <div class="small">
             {{ co.user.username }} · {{ ago(co.checked_out_at) }}
             <span v-if="co.destination"> · {{ co.destination }}</span>

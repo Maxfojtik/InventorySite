@@ -42,12 +42,13 @@ const blank = () => ({
 })
 const form = reactive(blank())
 const uncertain = ref('')
+let suggestedTags = [] // tags Claude picked, replaced on the next draft
 const drafted = ref(false)
 
 const thinking = ref(false)
 const saving = ref(false)
 const error = ref('')
-const saved = ref(null) // last saved item, for the confirmation line
+const saved = ref(null) // { item, text } for the confirmation line
 let requestSeq = 0
 
 const tooMany = computed(() => photos.value.length > status.value.max_photos)
@@ -130,6 +131,8 @@ async function suggest() {
     form.description = s.description
     form.attrs = s.attributes.map((a) => ({ ...a }))
     form.category_id = s.category_id ?? ''
+    form.tag_ids = [...new Set([...form.tag_ids.filter((id) => !suggestedTags.includes(id)), ...s.tag_ids])]
+    suggestedTags = s.tag_ids
     fillSchemaRows()
     uncertain.value = s.uncertain
     drafted.value = true
@@ -140,13 +143,75 @@ async function suggest() {
   }
 }
 
+// --- items that look like this one ---
+const similar = ref([])
+const addPhotos = ref(false)
+let similarSeq = 0
+let similarTimer
+
+async function findSimilar() {
+  const seq = ++similarSeq
+  const name = form.name.trim()
+  if (name.length < 3) {
+    similar.value = []
+    return
+  }
+  try {
+    const found = await api('/items/similar', {
+      method: 'POST',
+      body: {
+        name,
+        category_id: form.category_id || null,
+        attributes: toObject(form.attrs, category.value?.attribute_schema),
+      },
+    })
+    if (seq === similarSeq) similar.value = found
+  } catch {
+    if (seq === similarSeq) similar.value = [] // only a hint; saving still works
+  }
+}
+watch([() => form.name, () => form.category_id, () => form.attrs], () => {
+  clearTimeout(similarTimer)
+  similarTimer = setTimeout(findSimilar, 400)
+}, { deep: true })
+onBeforeUnmount(() => clearTimeout(similarTimer))
+
+const addable = computed(() => Number.isInteger(Number(form.quantity)) && Number(form.quantity) >= 1)
+
+// Raise the quantity of an existing item instead of saving a new one.
+async function addTo(item) {
+  error.value = ''
+  saving.value = true
+  try {
+    const delta = Number(form.quantity)
+    const updated = await api(`/items/${item.id}/adjust`, { method: 'POST', body: { delta } })
+    const files = addPhotos.value ? itemPhotos.value.map((p) => p.file) : []
+    const { errors } = await uploadImages(item.id, files)
+    finish(updated, `Added ${delta}, now ${updated.quantity}:`, errors)
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    saving.value = false
+  }
+}
+
 // --- save ---
+function finish(item, text, photoErrors) {
+  reset()
+  saved.value = { item, text }
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (photoErrors.length) error.value = `Saved, but some pictures failed: ${photoErrors.join('; ')}`
+}
 
 function reset() {
   requestSeq++
   thinking.value = false
   Object.assign(form, blank())
   uncertain.value = ''
+  suggestedTags = []
+  similarSeq++
+  similar.value = []
+  addPhotos.value = false
   hint.value = ''
   drafted.value = false
   clearPhotos()
@@ -167,14 +232,11 @@ async function save() {
         category_id: form.category_id || null,
         location_id: form.location_id || null,
         tag_ids: form.tag_ids,
-        attributes: toObject(form.attrs),
+        attributes: toObject(form.attrs, category.value?.attribute_schema),
       },
     })
     const { errors } = await uploadImages(item.id, itemPhotos.value.map((p) => p.file))
-    reset()
-    saved.value = item
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-    if (errors.length) error.value = `Saved, but some pictures failed: ${errors.join('; ')}`
+    finish(item, 'Saved', errors)
   } catch (e) {
     error.value = e.message
   } finally {
@@ -202,7 +264,9 @@ onMounted(async () => {
     <p v-if="!status.enabled" class="error">
       Claude isn't set up on the server yet, so fields won't fill in automatically. You can still type them and save.
     </p>
-    <p v-if="saved" class="ok">Saved “{{ saved.name }}”. Ready for the next one.</p>
+    <p v-if="saved" class="ok">
+      {{ saved.text }} <RouterLink :to="`/items/${saved.item.id}`">{{ saved.item.name }}</RouterLink>. Ready for the next one.
+    </p>
 
     <h3 class="group-title">Item photos <span class="muted small">(saved with the item; the first is the thumbnail)</span></h3>
     <div class="photo-actions">
@@ -249,6 +313,20 @@ onMounted(async () => {
   <section class="card">
     <form class="grid" @submit.prevent="save">
       <p v-if="uncertain" class="span4 note"><strong>Claude wasn't sure:</strong> {{ uncertain }}</p>
+      <div v-if="similar.length && !thinking" class="span4 note">
+        <strong>You may already have this:</strong>
+        <ul class="similar">
+          <li v-for="s in similar" :key="s.id">
+            <img v-if="s.images.length" :src="s.images[0].thumb_url" alt="" />
+            <span class="similar-name">
+              <RouterLink :to="`/items/${s.id}`" target="_blank">{{ s.name }}</RouterLink>
+              <span class="muted small"> ×{{ s.quantity }}{{ s.location ? ` · ${locationPaths.get(s.location.id)}` : '' }}</span>
+            </span>
+            <button type="button" :disabled="saving || !addable" @click="addTo(s)">Add {{ addable ? form.quantity : '' }} to this</button>
+          </li>
+        </ul>
+        <label v-if="itemPhotos.length" class="check"><input v-model="addPhotos" type="checkbox" /> Add my item photos to it too</label>
+      </div>
       <label class="span3">Name <input v-model="form.name" required maxlength="255" :disabled="thinking" /></label>
       <label>Qty <input v-model="form.quantity" type="number" min="0" required :disabled="thinking" /></label>
       <label class="span2">
@@ -300,6 +378,15 @@ button.secondary { background: transparent; color: var(--accent); }
 textarea.prose { font-family: inherit; }
 .actions { display: flex; align-items: center; gap: 1rem; }
 .note { margin: 0; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 6px; font-size: 0.9rem; }
+.similar { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.similar li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; }
+.similar img { flex: none; width: 40px; height: 40px; object-fit: cover; border-radius: 6px; }
+.similar-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.similar a { color: inherit; }
+.similar button { flex: none; }
+.check { display: flex; align-items: center; gap: 0.4rem; }
+.check input { padding: 0; }
+.ok a { color: inherit; }
 .ok { color: var(--accent); margin: 0 0 0.75rem; }
 @media (max-width: 700px) {
   .span3 { grid-column: span 2; }

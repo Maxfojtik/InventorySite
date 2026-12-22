@@ -118,6 +118,18 @@ Photos are shrunk to 1568 px in the browser before they're sent; the originals a
 If a draft fails with a 504 after about a minute, raise the read timeout in Nginx Proxy Manager
 (proxy host → Advanced: `proxy_read_timeout 180s;`).
 
+Drafts also suggest tags. If the name looks like something you already have, the page offers to add the
+quantity to that item instead of saving a new one.
+
+## Category fields and QR labels
+
+In Edit mode, **Tags & categories** → **Edit** on a category sets its fields: text, number (with a unit) or a
+pick list. Items in that category get those boxes, and Claude fills them in on the Intake page. Renaming a field renames it
+on existing items too.
+
+**Browse** → **QR label** prints labels for folders. A label links to `/browse/<folder id>` on the address you
+printed it from, so it keeps working when the folder is renamed or moved.
+
 ## Security model
 
 - No sign-up page. Users are created with the CLI.

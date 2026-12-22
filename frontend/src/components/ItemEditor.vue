@@ -22,6 +22,7 @@ const form = reactive({
   tag_ids: props.item.tags.map((t) => t.id),
   attrs: toRows(props.item.attributes),
 })
+addSchemaRows(form.attrs, props.item.category)
 const saving = ref(false)
 const error = ref('')
 
@@ -41,7 +42,7 @@ async function save() {
         location_id: form.location_id || null,
         description: form.description.trim() || null,
         tag_ids: form.tag_ids,
-        attributes: toObject(form.attrs),
+        attributes: toObject(form.attrs, category.value?.attribute_schema),
       },
     })
     emit('saved', updated)

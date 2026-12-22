@@ -1,20 +1,21 @@
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onActivated, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
+import { attrList } from '../attrs.js'
 import CheckoutStatus from '../components/CheckoutStatus.vue'
 import ItemEditor from '../components/ItemEditor.vue'
 import ItemPhotos from '../components/ItemPhotos.vue'
 import LocationPicker from '../components/LocationPicker.vue'
 import TagChips from '../components/TagChips.vue'
 import { editMode } from '../editmode.js'
+import { useItemList } from '../itemlist.js'
+import { bumpQuantity } from '../quantity.js'
 import { useRefData } from '../refdata.js'
 
 // New items are added on the Intake page. Changing or deleting items here
 // needs Edit mode (top bar); in View mode the list is read-only.
 const { categories, tags, locationPaths, reloadRefData } = useRefData()
 
-const items = ref([])
-const error = ref('')
 const SORT_KEY = 'items-sort'
 const filters = reactive({
   q: '',
@@ -27,15 +28,11 @@ const filters = reactive({
 const photosFor = ref(null) // item whose picture dialog is open
 const editing = ref(null) // item in the edit dialog
 
-async function load() {
-  error.value = ''
-  try {
-    // A folder filter also matches everything in its sub-folders.
-    items.value = await api('/items', { params: { ...filters, recursive: filters.location_id ? true : '' } })
-  } catch (e) {
-    error.value = e.message
-  }
-}
+const { items, more, loading, error, load, loadMore, refresh } = useItemList(() => ({
+  ...filters,
+  // A folder filter also matches everything in its sub-folders.
+  recursive: filters.location_id ? true : '',
+}))
 
 let t
 watch(filters, () => {
@@ -53,8 +50,7 @@ async function adjust(item, delta) {
   if (!editMode.value) return
   error.value = ''
   try {
-    const quantity = Math.max(0, item.quantity + delta)
-    Object.assign(item, await api(`/items/${item.id}`, { method: 'PATCH', body: { quantity } }))
+    await bumpQuantity(item, delta)
   } catch (e) {
     error.value = e.message
   }
@@ -77,16 +73,22 @@ async function remove(item) {
   }
 }
 
-onMounted(async () => {
-  await reloadRefData()
-  await load()
+// Runs on the first visit and on every return to this page (see App.vue).
+onActivated(async () => {
+  try {
+    await reloadRefData()
+  } catch (e) {
+    error.value = e.message
+    return
+  }
+  await refresh()
 })
 </script>
 
 <template>
   <section class="card">
     <div class="filters">
-      <input v-model="filters.q" type="search" placeholder="Search name or description…" />
+      <input v-model="filters.q" type="search" placeholder="Search name, attributes, tags, folders…" />
       <LocationPicker v-model="filters.location_id" class="loc-filter" none-label="All locations" />
       <select v-model="filters.category_id">
         <option value="">All categories</option>
@@ -131,7 +133,7 @@ onMounted(async () => {
             </button>
           </td>
           <td>
-            {{ item.name }}
+            <RouterLink :to="`/items/${item.id}`" class="item-link">{{ item.name }}</RouterLink>
             <div v-if="item.tags.length"><TagChips :tags="item.tags" /></div>
             <div v-if="item.description" class="muted small">{{ item.description }}</div>
             <CheckoutStatus :item="item" @updated="onSaved" />
@@ -149,7 +151,7 @@ onMounted(async () => {
             <template v-else>—</template>
           </td>
           <td class="small">
-            <span v-for="(v, k) in item.attributes" :key="k" class="tag">{{ k }}: {{ v }}</span>
+            <span v-for="a in attrList(item)" :key="a.key" class="tag">{{ a.key }}: {{ a.value }} {{ a.unit }}</span>
           </td>
           <td v-if="editMode" class="row-actions">
             <button class="link" @click="editing = item">Edit</button>
@@ -158,7 +160,10 @@ onMounted(async () => {
         </tr>
       </tbody>
     </table>
-    <p v-else class="muted">No items.</p>
+    <p v-else-if="!loading" class="muted">No items.</p>
+    <button v-if="more" type="button" class="load-more" :disabled="loading" @click="loadMore">
+      {{ loading ? 'Loading…' : 'Load more' }}
+    </button>
   </section>
 
   <ItemPhotos v-if="photosFor" :item="photosFor" :editable="editMode" @close="photosFor = null" />

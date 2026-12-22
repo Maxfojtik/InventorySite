@@ -21,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import claude, media
 from ..config import get_settings
 from ..deps import DB, CurrentUser
-from ..models import Category, Item
+from ..models import Category, Item, Tag
 
 router = APIRouter(prefix="/api/intake", tags=["intake"])
 log = logging.getLogger(__name__)
@@ -36,6 +36,7 @@ class SuggestionOut(BaseModel):
     description: str
     quantity: int
     category_id: int | None
+    tag_ids: list[int]
     attributes: list[AttributeOut]
     uncertain: str  # shown to Max, not saved
 
@@ -73,9 +74,13 @@ Rules:
 - name: what the item is, specific enough to tell it apart from similar items \
 (brand, model, key value). No quantity in the name.
 - category: one of the listed categories, or "" if none fits.
+- tags: pick from the listed tags the way the examples use them, e.g. a tag \
+that similar items carry. Leave out any tag you are not sure about; an empty \
+list is fine.
 - attributes: when the category has an attribute schema, use exactly those \
 keys and write values in the units the schema gives, as plain numbers when the \
-schema says number. Add other keys only when the examples do the same. Read \
+schema says number. When it says choice, use one of its options exactly as \
+written, or leave the attribute out if none fits. Add other keys only when the examples do the same. Read \
 values from labels, markings and color codes; do not invent specs you cannot \
 see or reliably infer from a visible part number.
 - quantity: count the identical units in the extra photos when there are \
@@ -90,8 +95,8 @@ if nothing.
 """
 
 
-def _schema(category_names: list[str]) -> dict[str, Any]:
-    return {
+def _schema(category_names: list[str], tag_names: list[str]) -> dict[str, Any]:
+    schema: dict[str, Any] = {
         "type": "object",
         "properties": {
             "name": {"type": "string"},
@@ -112,10 +117,24 @@ def _schema(category_names: list[str]) -> dict[str, Any]:
         "required": ["name", "category", "quantity", "description", "attributes", "uncertain"],
         "additionalProperties": False,
     }
+    if tag_names:  # an empty enum isn't valid
+        schema["properties"]["tags"] = {
+            "type": "array",
+            "items": {"type": "string", "enum": tag_names},
+        }
+        schema["required"].append("tags")
+    return schema
 
 
-async def _context(db: DB, n_examples: int) -> tuple[list[Category], str]:
+def _ordered_fields(schema: dict[str, Any] | None) -> dict[str, Any]:
+    """Category fields in the order set on the Tags & categories page."""
+    fields = sorted((schema or {}).items(), key=lambda kv: (kv[1] or {}).get("order", 0))
+    return {k: {n: v for n, v in (f or {}).items() if n != "order"} for k, f in fields}
+
+
+async def _context(db: DB, n_examples: int) -> tuple[list[Category], list[Tag], str]:
     categories = list(await db.scalars(select(Category).order_by(Category.name)))
+    tags = list(await db.scalars(select(Tag).order_by(Tag.name)))
     recent = list(
         await db.scalars(
             select(Item).order_by(Item.updated_at.desc()).limit(n_examples)
@@ -124,7 +143,7 @@ async def _context(db: DB, n_examples: int) -> tuple[list[Category], str]:
     recent.reverse()  # oldest first, newest last (closest to the photos)
 
     cats = [
-        {"name": c.name, "attribute_schema": c.attribute_schema or {}} for c in categories
+        {"name": c.name, "attribute_schema": _ordered_fields(c.attribute_schema)} for c in categories
     ]
     examples = [
         {
@@ -132,6 +151,7 @@ async def _context(db: DB, n_examples: int) -> tuple[list[Category], str]:
             "category": i.category.name if i.category else "",
             "quantity": i.quantity,
             "description": i.description or "",
+            "tags": [t.name for t in i.tags],
             "attributes": i.attributes or {},
         }
         for i in recent
@@ -139,7 +159,9 @@ async def _context(db: DB, n_examples: int) -> tuple[list[Category], str]:
     text = (
         "<categories>\n"
         + (json.dumps(cats, ensure_ascii=False, indent=1) if cats else "(none yet)")
-        + "\n</categories>\n\n<style_examples>\n"
+        + "\n</categories>\n\n<tags>\n"
+        + (json.dumps([t.name for t in tags], ensure_ascii=False) if tags else "(none yet)")
+        + "\n</tags>\n\n<style_examples>\n"
         + (
             "\n".join(json.dumps(e, ensure_ascii=False) for e in examples)
             if examples
@@ -147,7 +169,7 @@ async def _context(db: DB, n_examples: int) -> tuple[list[Category], str]:
         )
         + "\n</style_examples>"
     )
-    return categories, text
+    return categories, tags, text
 
 
 @router.post("/suggest", response_model=SuggestionOut)
@@ -204,7 +226,7 @@ async def suggest(
             }
         )
 
-    categories, context = await _context(db, cfg.style_examples)
+    categories, tags, context = await _context(db, cfg.style_examples)
     prompt = context + "\n\nDraft the inventory record for the item in these photos."
     if hint.strip():
         prompt += f"\n\n<owner_note>\n{hint.strip()}\n</owner_note>"
@@ -217,7 +239,10 @@ async def suggest(
         "messages": [{"role": "user", "content": content}],
         "output_config": {
             "effort": cfg.effort,
-            "format": {"type": "json_schema", "schema": _schema([c.name for c in categories])},
+            "format": {
+                "type": "json_schema",
+                "schema": _schema([c.name for c in categories], [t.name for t in tags]),
+            },
         },
     }
     if cfg.model in claude.FALLBACK_MODELS:
@@ -266,6 +291,7 @@ async def suggest(
         description=str(out.get("description", "")).strip(),
         quantity=max(0, int(out.get("quantity") or 1)),
         category_id=by_name.get(out.get("category") or ""),
+        tag_ids=[t.id for t in tags if t.name in (out.get("tags") or [])],
         attributes=attrs,
         uncertain=re.sub(r"\s+", " ", str(out.get("uncertain", ""))).strip(),
     )

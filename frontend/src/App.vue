@@ -48,7 +48,12 @@ async function doLogout() {
     <button class="link" @click="doLogout">Log out</button>
   </header>
   <main>
-    <RouterView />
+    <!-- Items stays alive so going back from an item keeps the search and place in the list. -->
+    <RouterView v-slot="{ Component }">
+      <KeepAlive :key="auth.user?.id" include="ItemsView">
+        <component :is="Component" />
+      </KeepAlive>
+    </RouterView>
   </main>
   <InstallBanner v-if="auth.user" />
 </template>

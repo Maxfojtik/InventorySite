@@ -7,6 +7,7 @@ import ItemPhotos from '../components/ItemPhotos.vue'
 import LocationPicker from '../components/LocationPicker.vue'
 import TagChips from '../components/TagChips.vue'
 import { editMode } from '../editmode.js'
+import { useItemList } from '../itemlist.js'
 import { useRefData } from '../refdata.js'
 
 // Folder browser: Home / Office / Kallax / Connectors. Sub-folders first,
@@ -17,9 +18,7 @@ const router = useRouter()
 const { locations, locationPaths, locationChains, childrenOf, subtreeIds, reloadRefData } = useRefData()
 
 const counts = ref(new Map()) // location id (or null) -> items directly in it
-const items = ref([])
 const error = ref('')
-const loadingItems = ref(false)
 const deep = ref(localStorage.getItem('browse-deep') === '1')
 const photosFor = ref(null)
 const moving = ref(null) // { loc, to }
@@ -43,24 +42,11 @@ async function loadCounts() {
   counts.value = new Map(rows.map((r) => [r.location_id, r.count]))
 }
 
-async function loadItems() {
-  if (!currentId.value && !unsorted.value) {
-    items.value = []
-    return
-  }
-  loadingItems.value = true
-  try {
-    items.value = await api('/items', {
-      params: unsorted.value
-        ? { unassigned: true, limit: 500 }
-        : { location_id: currentId.value, recursive: deep.value || '', limit: 500 },
-    })
-  } catch (e) {
-    error.value = e.message
-  } finally {
-    loadingItems.value = false
-  }
-}
+const { items, more, loading: loadingItems, error: itemsError, load: loadItems, loadMore } = useItemList(() => {
+  if (unsorted.value) return { unassigned: true }
+  if (!currentId.value) return null // top level: folders only
+  return { location_id: currentId.value, recursive: deep.value || '' }
+})
 
 async function refresh() {
   error.value = ''
@@ -71,7 +57,7 @@ async function refresh() {
   }
 }
 
-watch(param, loadItems)
+watch(param, () => route.name === 'browse' && loadItems())
 watch(deep, (v) => {
   localStorage.setItem('browse-deep', v ? '1' : '0')
   loadItems()
@@ -148,6 +134,7 @@ onMounted(async () => {
       <label class="check"><input v-model="deep" type="checkbox" /> Include sub-folders</label>
       <span class="spacer" />
       <RouterLink :to="{ path: '/intake', query: { location: current.id } }" class="add-link">+ Item here</RouterLink>
+      <RouterLink :to="{ path: '/labels', query: { folder: current.id } }" class="add-link">QR label</RouterLink>
       <template v-if="editMode">
         <button class="link" @click="renameFolder(current)">Rename</button>
         <button class="link" @click="startMove(current)">Move</button>
@@ -155,7 +142,7 @@ onMounted(async () => {
       </template>
     </div>
 
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error || itemsError" class="error">{{ error || itemsError }}</p>
 
     <ul class="rows">
       <li v-for="f in folders" :key="f.id">
@@ -193,7 +180,8 @@ onMounted(async () => {
           <span v-else class="muted">{{ editMode ? '+' : '' }}</span>
         </button>
         <div class="name">
-          {{ item.name }} <span class="muted small">×{{ item.quantity }}</span>
+          <RouterLink :to="`/items/${item.id}`" class="item-link">{{ item.name }}</RouterLink>
+          <span class="muted small"> ×{{ item.quantity }}</span>
           <div v-if="item.tags.length"><TagChips :tags="item.tags" /></div>
           <div v-if="deep && item.location && item.location.id !== currentId" class="muted small">
             {{ locationPaths.get(item.location.id) }}
@@ -202,6 +190,12 @@ onMounted(async () => {
         </div>
       </li>
     </ul>
+    <button v-if="more" type="button" class="load-more" :disabled="loadingItems" @click="loadMore">
+      {{ loadingItems ? 'Loading…' : 'Load more' }}
+    </button>
+    <p v-if="!currentId && !unsorted && folders.length" class="labels-link">
+      <RouterLink to="/labels" class="add-link">Print QR labels</RouterLink>
+    </p>
   </section>
 
   <div v-if="moving" class="overlay" @click.self="moving = null">
@@ -239,5 +233,6 @@ a.row:hover { background: var(--bg); }
 .chev { font-size: 1.3rem; line-height: 1; }
 .items { margin-top: 0.75rem; border-top: 1px solid var(--border); }
 .items .row { align-items: flex-start; }
+.labels-link { margin: 0.75rem 0 0; }
 .add-folder { margin-top: 0.6rem; background: transparent; color: var(--accent); border-style: dashed; }
 </style>

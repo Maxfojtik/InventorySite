@@ -1,8 +1,10 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { editMode } from '../editmode.js'
+import CategoryEditor from '../components/CategoryEditor.vue'
 import TagChips from '../components/TagChips.vue'
+import { fieldNames } from '../attrs.js'
 import { TAG_COLORS, useRefData } from '../refdata.js'
 
 // Tags and categories. Folders (locations) are managed on the Browse page.
@@ -10,6 +12,7 @@ const { categories, tags, reloadRefData } = useRefData()
 const error = ref('')
 const tag = reactive({ name: '', color: 'gray', checkoutable: false })
 const cat = reactive({ name: '' })
+const editingCat = ref(null) // category in the edit dialog
 const COLORS = Object.keys(TAG_COLORS)
 
 // Adding and deleting needs Edit mode (top bar).
@@ -51,6 +54,16 @@ const deleteCategory = (c) =>
   confirm(`Delete category "${c.name}"? Items keep existing, uncategorized.`) &&
   run(() => api(`/categories/${c.id}`, { method: 'DELETE' }))
 
+const onCategorySaved = () => {
+  editingCat.value = null
+  run(async () => {})
+}
+
+// Leaving Edit mode closes the edit dialog.
+watch(editMode, (on) => {
+  if (!on) editingCat.value = null
+})
+
 onMounted(reloadRefData)
 </script>
 
@@ -90,18 +103,26 @@ onMounted(reloadRefData)
 
     <section class="card">
       <h2>Categories</h2>
+      <p class="muted small">Give a category fields, like resistance or package, to fill in on every item in it.</p>
       <form v-if="editMode" class="inline" @submit.prevent="addCategory">
         <input v-model="cat.name" placeholder="Name (e.g. Hole saws)" required maxlength="128" />
         <button type="submit">Add</button>
       </form>
       <ul class="list">
         <li v-for="c in categories" :key="c.id">
-          <span>{{ c.name }}</span>
-          <button v-if="editMode" class="link danger" @click="deleteCategory(c)">Delete</button>
+          <span>
+            {{ c.name }}
+            <span class="muted small">{{ fieldNames(c.attribute_schema).join(', ') }}</span>
+          </span>
+          <span v-if="editMode" class="tag-actions">
+            <button class="link" @click="editingCat = c">Edit</button>
+            <button class="link danger" @click="deleteCategory(c)">Delete</button>
+          </span>
         </li>
       </ul>
     </section>
   </div>
+  <CategoryEditor v-if="editingCat" :category="editingCat" @saved="onCategorySaved" @close="editingCat = null" />
 </template>
 
 <style scoped>

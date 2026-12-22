@@ -1,15 +1,24 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import exists, or_, select
+from sqlalchemy import Text, cast, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from .. import media
 from ..deps import DB, CurrentUser
-from ..models import Checkout, Item, Tag
-from ..schemas import CheckoutIn, CheckoutOut, ItemIn, ItemOut, ItemPatch
-from .locations import subtree_cte
+from ..models import Category, Checkout, Item, Tag
+from ..schemas import (
+    CheckoutIn,
+    CheckoutOut,
+    ItemIn,
+    ItemOut,
+    ItemPatch,
+    QuantityAdjust,
+    SimilarIn,
+)
+from ..similar import find_similar
+from .locations import named_subtrees_cte, subtree_cte
 
 router = APIRouter(prefix="/api/items", tags=["items"])
 
@@ -42,6 +51,27 @@ async def _load_tags(db: DB, tag_ids: list[int]) -> list[Tag]:
     return tags
 
 
+def _matches_word(word: str):
+    """The word appears in the name, description, attributes, tags, category or
+    folder path (so a folder's name also finds what is in its sub-folders)."""
+    escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    like = f"%{escaped}%"
+
+    def has(col):
+        return col.ilike(like, escape="\\")
+
+    folders = named_subtrees_cte(like)
+    return or_(
+        has(Item.name),
+        has(Item.description),
+        # Keys and values as text, e.g. {"package": "0603"}
+        has(cast(Item.attributes, Text)),
+        Item.tags.any(has(Tag.name)),
+        Item.category.has(has(Category.name)),
+        Item.location_id.in_(select(folders.c.id)),
+    )
+
+
 @router.get("", response_model=list[ItemOut])
 async def list_items(
     db: DB,
@@ -60,9 +90,9 @@ async def list_items(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[Item]:
     stmt = select(Item).order_by(*SORTS[sort]).limit(limit).offset(offset)
-    if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(Item.name.ilike(like), Item.description.ilike(like)))
+    # Every word must match somewhere, in any order: "10k resistor" finds "Resistor 10k".
+    for word in (q or "").split():
+        stmt = stmt.where(_matches_word(word))
     if unassigned:
         stmt = stmt.where(Item.location_id.is_(None))
     elif location_id is not None:
@@ -79,6 +109,17 @@ async def list_items(
         is_out = exists().where(Checkout.item_id == Item.id, Checkout.checked_in_at.is_(None))
         stmt = stmt.where(is_out if checked_out else ~is_out)
     return list(await db.scalars(stmt))
+
+
+@router.post("/similar", response_model=list[ItemOut])
+async def similar_items(body: SimilarIn, db: DB, _: CurrentUser) -> list[Item]:
+    """Existing items that look like this draft, best match first."""
+    rows = (await db.execute(select(Item.id, Item.name, Item.category_id, Item.attributes))).all()
+    ids = find_similar(body.name, body.category_id, body.attributes, rows)
+    if not ids:
+        return []
+    items = {i.id: i for i in await db.scalars(select(Item).where(Item.id.in_(ids)))}
+    return [items[i] for i in ids if i in items]
 
 
 @router.get("/{item_id}", response_model=ItemOut)
@@ -116,6 +157,24 @@ async def update_item(item_id: int, body: ItemPatch, db: DB, _: CurrentUser) -> 
     await _commit_or_400(db)
     await db.refresh(item, ["category", "location", "tags", "updated_at"])
     return item
+
+
+@router.post("/{item_id}/adjust", response_model=ItemOut)
+async def adjust_quantity(item_id: int, body: QuantityAdjust, db: DB, _: CurrentUser) -> Item:
+    """Add to or take from the quantity. The database does the sum, so quick
+    taps and two phones at once all count. Stops at zero."""
+    found = await db.scalar(
+        update(Item)
+        .where(Item.id == item_id)
+        .values(quantity=func.greatest(0, Item.quantity + body.delta))
+        .returning(Item.id)
+    )
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    await db.commit()
+    return await db.scalar(
+        select(Item).where(Item.id == item_id).execution_options(populate_existing=True)
+    )
 
 
 # --- check-out / check-in ---

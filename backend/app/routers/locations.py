@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, func, select, update
 from sqlalchemy.sql.expression import CTE
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
@@ -10,6 +10,7 @@ from ..models import Category, Item, Location, Tag
 from ..schemas import (
     CategoryIn,
     CategoryOut,
+    CategoryPatch,
     LocationIn,
     LocationOut,
     LocationPatch,
@@ -26,6 +27,15 @@ def subtree_cte(location_id: int) -> CTE:
     tree = select(Location.id).where(Location.id == location_id).cte("subtree", recursive=True)
     child = aliased(Location)
     return tree.union_all(select(child.id).where(child.parent_id == tree.c.id))
+
+
+def named_subtrees_cte(like: str) -> CTE:
+    """Recursive CTE with column `id`: every folder whose name matches the
+    (escaped) LIKE pattern, plus everything below those folders."""
+    # UNION, not UNION ALL: nested matches would otherwise repeat.
+    tree = select(Location.id).where(Location.name.ilike(like, escape="\\")).cte(recursive=True)
+    child = aliased(Location)
+    return tree.union(select(child.id).where(child.parent_id == tree.c.id))
 
 
 async def _sibling_name_taken(db: DB, name: str, parent_id: int | None, skip_id: int | None) -> bool:
@@ -168,13 +178,54 @@ async def list_categories(db: DB, _: CurrentUser) -> list[Category]:
 
 @router.post("/categories", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
 async def create_category(body: CategoryIn, db: DB, _: CurrentUser) -> Category:
-    cat = Category(**body.model_dump())
+    cat = Category(**body.model_dump(exclude_none=True))
     db.add(cat)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Category already exists")
+    return cat
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryOut)
+async def update_category(category_id: int, body: CategoryPatch, db: DB, _: CurrentUser) -> Category:
+    """Rename a category or replace its fields. Removing a field leaves the
+    values items already have; renaming one (renames) moves them."""
+    cat = await db.get(Category, category_id)
+    if cat is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    if body.name is not None:
+        cat.name = body.name
+    if body.attribute_schema is not None:
+        old_keys = set(cat.attribute_schema)
+        for old, new in body.renames.items():
+            if old not in old_keys or new in old_keys or new not in body.attribute_schema:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f'Can\'t rename field "{old}" to "{new}"')
+            await db.execute(
+                update(Item)
+                .where(
+                    Item.category_id == category_id,
+                    Item.attributes.has_key(old),
+                    ~Item.attributes.has_key(new),
+                )
+                .values(
+                    attributes=(Item.attributes - old).concat(
+                        func.jsonb_build_object(cast(new, Text), Item.attributes[old])
+                    ),
+                    updated_at=Item.updated_at,  # not an edit to the item itself
+                )
+                .execution_options(synchronize_session=False)
+            )
+        cat.attribute_schema = {
+            k: f.model_dump(exclude_none=True) for k, f in body.attribute_schema.items()
+        }
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Category already exists")
+    await db.refresh(cat)
     return cat
 
 

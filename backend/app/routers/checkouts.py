@@ -14,7 +14,9 @@ router = APIRouter(prefix="/api/checkouts", tags=["checkouts"])
 
 
 def _with_item():
-    return selectinload(Checkout.item)
+    # open_checkouts leads back to Checkout, and SQLAlchemy stops eager loading at
+    # that cycle unless it is asked for by name.
+    return selectinload(Checkout.item).selectinload(Item.open_checkouts)
 
 
 @router.get("", response_model=list[CheckoutWithItemOut])

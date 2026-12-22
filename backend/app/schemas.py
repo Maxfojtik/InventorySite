@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class ORM(BaseModel):
@@ -34,9 +34,32 @@ class LocationOut(ORM):
 
 
 # --- categories ---
+class AttributeField(BaseModel):
+    """One field in Category.attribute_schema, keyed by the attribute name."""
+
+    type: Literal["text", "number", "choice"] = "text"
+    unit: str | None = Field(default=None, max_length=16)
+    options: list[str] | None = Field(default=None, max_length=100)  # choice only
+    order: int = 0  # JSONB doesn't keep key order
+
+
 class CategoryIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    attribute_schema: dict[str, Any] = Field(default_factory=dict)
+    attribute_schema: dict[str, AttributeField] = Field(default_factory=dict)
+
+
+class CategoryPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    attribute_schema: dict[str, AttributeField] | None = Field(default=None, max_length=50)
+    # {old field name: new field name}; also renames the attribute on existing items.
+    renames: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("attribute_schema")
+    @classmethod
+    def _field_names(cls, v: dict[str, AttributeField] | None) -> dict[str, AttributeField] | None:
+        if v and any(not k.strip() or k != k.strip() or len(k) > 64 for k in v):
+            raise ValueError("Field names must be 1-64 characters with no spaces around them")
+        return v
 
 
 class CategoryOut(ORM):
@@ -119,6 +142,16 @@ class ItemPatch(BaseModel):
     location_id: int | None = None
     attributes: dict[str, Any] | None = None
     tag_ids: list[int] | None = Field(default=None, max_length=50)
+
+
+class QuantityAdjust(BaseModel):
+    delta: int = Field(ge=-1_000_000, le=1_000_000)
+
+
+class SimilarIn(BaseModel):
+    name: str = Field(max_length=255)
+    category_id: int | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
 
 
 class ImageOut(ORM):
