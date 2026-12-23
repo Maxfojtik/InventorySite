@@ -338,7 +338,7 @@ onMounted(async () => {
       </label>
       <div class="span2 field">
         <span class="field-label">Location</span>
-        <LocationPicker v-model="form.location_id" />
+        <LocationPicker v-model="form.location_id" creatable />
       </div>
       <div class="span4 field">
         <span class="field-label">Tags</span>
