@@ -130,6 +130,9 @@ on existing items too.
 **Browse** → **QR label** prints labels for folders. A label links to `/browse/<folder id>` on the address you
 printed it from, so it keeps working when the folder is renamed or moved.
 
+Choose **3D print** on that page to download STEP files instead (a zip when you pick several). Each file has two parts,
+a light plate and the raised code. Without a multi-colour printer, change filament at 1.6 mm, where the code starts.
+
 ## Security model
 
 - No sign-up page. Users are created with the CLI.
