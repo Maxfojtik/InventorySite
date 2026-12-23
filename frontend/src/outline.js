@@ -60,7 +60,7 @@ export function area(loop) {
   return sum / 2
 }
 
-function inside([px, py], loop) {
+export function inside([px, py], loop) {
   let hit = false
   for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
     const [x1, y1] = loop[i]

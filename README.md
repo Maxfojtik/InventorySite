@@ -131,7 +131,8 @@ on existing items too.
 printed it from, so it keeps working when the folder is renamed or moved.
 
 Choose **3D print** on that page to download STEP files instead (a zip when you pick several). Each file has two parts,
-a light plate and the raised code. Without a multi-colour printer, change filament at 1.6 mm, where the code starts.
+Plate (light filament) and Code (dark filament). Options cover a flat or raised code, portrait or landscape, which text
+to show, sizes, plate thickness and a hanging hole; the browser remembers them.
 
 ## Security model
 

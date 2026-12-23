@@ -1,3 +1,5 @@
+import { area, inside } from './outline.js'
+
 // Minimal STEP (AP214) writer for flat shapes given a thickness. That covers
 // 3D-printed labels without shipping a CAD kernel to the browser.
 
@@ -18,7 +20,8 @@ function text(s) {
   return `'${out}'`
 }
 
-// name: the label. parts: [{ name, color: [r, g, b] 0-1, z0, z1, regions }]
+// name: the label. parts: [{ name, color: [r, g, b] 0-1, z0, z1, regions }], and
+// optionally floor + pockets: regions cut into the top, down to z = floor.
 // region: { outer, holes }, loops of [x, y] in mm with the material on the left
 // (outer counter-clockwise, holes clockwise).
 // Each part becomes one body, so a slicer can give it its own filament.
@@ -46,43 +49,63 @@ export function toStep(name, parts) {
     return add(`ADVANCED_FACE('',${list(bounds)},${add(`PLANE('',${plane})`)},.T.)`)
   }
 
-  function solid({ outer, holes }, z0, z1) {
-    const up = dir(0, 0, 1)
-    const faces = []
-    const tops = []
-    const bottoms = []
-    for (const pts of [outer, ...holes]) {
-      const n = pts.length
-      const vertex = ([x, y], z) => {
-        const p = point(x, y, z)
-        return { p, v: add(`VERTEX_POINT('',${p})`) }
-      }
-      const low = pts.map((p) => vertex(p, z0))
-      const high = pts.map((p) => vertex(p, z1))
-      const along = pts.map(([x, y], i) => {
-        const [x2, y2] = pts[(i + 1) % n]
-        const len = Math.hypot(x2 - x, y2 - y)
-        return [(x2 - x) / len, (y2 - y) / len]
-      })
-      const lowEdges = pts.map((_, i) => edge(low[i], low[(i + 1) % n], dir(...along[i], 0)))
-      const highEdges = pts.map((_, i) => edge(high[i], high[(i + 1) % n], dir(...along[i], 0)))
-      const posts = pts.map((_, i) => edge(low[i], high[i], up))
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n
-        const [dx, dy] = along[i]
-        faces.push(
-          face(
-            [loop([[lowEdges[i], true], [posts[j], true], [highEdges[i], false], [posts[i], false]])],
-            axes(low[i].p, dir(dy, -dx, 0), dir(dx, dy, 0)),
-          ),
-        )
-      }
-      tops.push(loop(highEdges.map((e) => [e, true])))
-      bottoms.push(loop(lowEdges.map((e) => [e, false]).reverse()))
+  // Upright walls along a loop, with the material on its left.
+  function walls(pts, z0, z1) {
+    const n = pts.length
+    const vertex = ([x, y], z) => {
+      const p = point(x, y, z)
+      return { p, v: add(`VERTEX_POINT('',${p})`) }
     }
-    faces.push(face(tops, axes(point(0, 0, z1), up, dir(1, 0, 0))))
-    faces.push(face(bottoms, axes(point(0, 0, z0), dir(0, 0, -1), dir(1, 0, 0))))
-    return add(`MANIFOLD_SOLID_BREP('',${add(`CLOSED_SHELL('',${list(faces)})`)})`)
+    const low = pts.map((p) => vertex(p, z0))
+    const high = pts.map((p) => vertex(p, z1))
+    const along = pts.map(([x, y], i) => {
+      const [x2, y2] = pts[(i + 1) % n]
+      const len = Math.hypot(x2 - x, y2 - y)
+      return [(x2 - x) / len, (y2 - y) / len]
+    })
+    const lowEdges = pts.map((_, i) => edge(low[i], low[(i + 1) % n], dir(...along[i], 0)))
+    const highEdges = pts.map((_, i) => edge(high[i], high[(i + 1) % n], dir(...along[i], 0)))
+    const posts = pts.map((_, i) => edge(low[i], high[i], dir(0, 0, 1)))
+    const faces = pts.map((_, i) => {
+      const j = (i + 1) % n
+      const [dx, dy] = along[i]
+      return face(
+        [loop([[lowEdges[i], true], [posts[j], true], [highEdges[i], false], [posts[i], false]])],
+        axes(low[i].p, dir(dy, -dx, 0), dir(dx, dy, 0)),
+      )
+    })
+    return {
+      faces,
+      top: () => loop(highEdges.map((e) => [e, true])),
+      bottom: () => loop(lowEdges.map((e) => [e, false]).reverse()),
+    }
+  }
+  const flat = (loops, z, up) => face(loops, axes(point(0, 0, z), dir(0, 0, up), dir(1, 0, 0)))
+  const shell = (faces) => add(`MANIFOLD_SOLID_BREP('',${add(`CLOSED_SHELL('',${list(faces)})`)})`)
+
+  // The region from z0 to z1, less `pockets`: regions sunk into the top down to z = floor.
+  function solid({ outer, holes }, { z0, z1, floor, pockets = [] }) {
+    const sides = [outer, ...holes].map((l) => walls(l, z0, z1))
+    const faces = sides.flatMap((s) => s.faces)
+    faces.push(flat(sides.map((s) => s.bottom()), z0, -1))
+
+    // What is left of the top: the plate around the pockets, and an island
+    // inside each hole of a pocket. A pocket inside an island is a hole in it.
+    const plateTop = sides.map((s) => s.top())
+    const islands = pockets.flatMap((p) => p.holes.map((h) => ({ loop: h, size: -area(h), tops: [] })))
+    islands.sort((a, b) => a.size - b.size)
+    for (const p of pockets) {
+      // Reversed, so the remaining material is on the left.
+      const [rim, ...inner] = [p.outer, ...p.holes].map((l) => ({ l, w: walls([...l].reverse(), floor, z1) }))
+      faces.push(...[rim, ...inner].flatMap(({ w }) => w.faces))
+      faces.push(flat([rim, ...inner].map(({ w }) => w.bottom()), floor, 1))
+      const size = area(p.outer)
+      const around = islands.find((i) => i.size > size && inside(p.outer[0], i.loop))
+      ;(around?.tops ?? plateTop).push(rim.w.top())
+      for (const { l, w } of inner) islands.find((i) => i.loop === l).tops.unshift(w.top())
+    }
+    faces.push(flat(plateTop, z1, 1), ...islands.map((i) => flat(i.tops, z1, 1)))
+    return shell(faces)
   }
 
   const app = add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')")
@@ -111,7 +134,7 @@ export function toStep(name, parts) {
 
   const styled = []
   const built = parts.map((part) => {
-    const solids = part.regions.map((r) => solid(r, part.z0, part.z1))
+    const solids = part.regions.map((r) => solid(r, part))
     const color = add(`COLOUR_RGB('',${part.color.map(real).join(',')})`)
     const fill = add(`FILL_AREA_STYLE('',(${add(`FILL_AREA_STYLE_COLOUR('',${color})`)}))`)
     const side = add(`SURFACE_SIDE_STYLE('',(${add(`SURFACE_STYLE_FILL_AREA(${fill})`)}))`)

@@ -1,7 +1,7 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { PLATE, RAISED, SIZES_3D, labelParts, labelShape, svgPath } from '../label3d.js'
+import { DEFAULTS, OPTIONS, heights, labelParts, labelShape, svgPath } from '../label3d.js'
 import QrCode from '../components/QrCode.vue'
 import { useRefData } from '../refdata.js'
 import { toStep } from '../step.js'
@@ -35,10 +35,38 @@ const folders = computed(() => {
 const labels = computed(() => folders.value.filter((l) => chosen.value.has(l.id)))
 
 // --- 3D printing ---
+const OPTION_LABELS = {
+  surface: 'Code',
+  layout: 'Layout',
+  text: 'Text',
+  size: 'Label size',
+  textSize: 'Text size',
+  thickness: 'Plate thickness',
+  hole: 'Hanging hole',
+}
+const OPTIONS_KEY = 'label-3d'
+
+// Remembered choices, ignoring any that no longer exist.
+function savedOptions() {
+  let saved = {}
+  try {
+    saved = JSON.parse(localStorage.getItem(OPTIONS_KEY)) ?? {}
+  } catch {
+    // not readable; start from the defaults
+  }
+  return Object.fromEntries(
+    Object.entries(DEFAULTS).map(([k, v]) => [k, Object.hasOwn(OPTIONS[k], saved[k]) ? saved[k] : v]),
+  )
+}
+const options = reactive(savedOptions())
+watch(options, (v) => localStorage.setItem(OPTIONS_KEY, JSON.stringify(v)))
+const zs = computed(() => heights(options))
+
+const chainOf = (l) => locationChains.value.get(l.id).map((p) => p.name)
 const linkTo = (l) => `${origin}/browse/${l.id}`
 const shapes = computed(() =>
   mode.value === '3d'
-    ? labels.value.map((l) => ({ folder: l, shape: labelShape(linkTo(l), l.name, size.value) }))
+    ? labels.value.map((l) => ({ folder: l, shape: labelShape(linkTo(l), chainOf(l), options) }))
     : [],
 )
 const making = ref(false)
@@ -62,7 +90,7 @@ async function downloadStep() {
       await new Promise((r) => setTimeout(r)) // let the page redraw
       const base = folder.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+|[. ]+$/g, '') || 'label'
       const taken = Object.keys(files).some((f) => f.toLowerCase() === `${base}.step`.toLowerCase())
-      files[taken ? `${base} (${folder.id}).step` : `${base}.step`] = toStep(folder.name, labelParts(shape))
+      files[taken ? `${base} (${folder.id}).step` : `${base}.step`] = toStep(folder.name, labelParts(shape, options))
     }
     const names = Object.keys(files)
     if (names.length === 1) {
@@ -110,18 +138,22 @@ onMounted(async () => {
       <button type="button" :class="{ on: mode === '3d' }" @click="mode = '3d'">3D print</button>
     </div>
     <p v-if="mode === '3d'" class="muted small">
-      Print flat, in two colours: a light plate and a dark code, or it won't scan. The code starts at
-      {{ PLATE }} mm, so with a single-filament printer, change filament at that height. The plate and code are
-      separate parts, so a multi-colour printer can give each its own filament.
+      Each file has two parts, Plate and Code. In your slicer, give Plate a light filament and Code a dark one, or
+      it won't scan.
+      <template v-if="options.surface === 'flat'">The code is level with the surface and {{ (zs.total - zs.codeFrom).toFixed(1) }} mm deep.</template>
+      <template v-else>The code stands on the plate, starting at {{ zs.codeFrom.toFixed(1) }} mm.</template>
     </p>
+    <div v-if="mode === '3d'" class="options">
+      <label v-for="(label, key) in OPTION_LABELS" :key="key">
+        {{ label }}
+        <select v-model="options[key]" :disabled="key === 'textSize' && options.text === 'none'">
+          <option v-for="(text, value) in OPTIONS[key]" :key="value" :value="value">{{ text }}</option>
+        </select>
+      </label>
+    </div>
     <div class="bar">
       <select v-if="mode === 'paper'" v-model="size" aria-label="Label size">
         <option v-for="(text, key) in SIZES" :key="key" :value="key">{{ text }}</option>
-      </select>
-      <select v-else v-model="size" aria-label="Label size">
-        <option v-for="(mm, key) in SIZES_3D" :key="key" :value="key">
-          {{ key[0].toUpperCase() + key.slice(1) }} ({{ mm }} mm squares)
-        </option>
       </select>
       <button type="button" class="link" @click="setAll(true)">Select all</button>
       <button type="button" class="link" @click="setAll(false)">Select none</button>
@@ -146,11 +178,11 @@ onMounted(async () => {
   <div v-if="mode === '3d'" class="plates">
     <figure v-for="{ folder, shape } in shapes" :key="folder.id">
       <svg :viewBox="`0 0 ${shape.width} ${shape.height}`" role="img" :aria-label="`3D label for ${folder.name}`">
-        <path :d="svgPath(shape.plate, shape.height)" fill="#fff" />
-        <path :d="svgPath(shape.raised, shape.height)" fill="#000" fill-rule="evenodd" />
+        <path :d="svgPath(shape.plate, shape.height)" fill="#fff" fill-rule="evenodd" />
+        <path :d="svgPath(shape.code, shape.height)" fill="#000" fill-rule="evenodd" />
       </svg>
       <figcaption class="muted small">
-        {{ shape.width.toFixed(0) }} × {{ shape.height.toFixed(0) }} × {{ (PLATE + RAISED).toFixed(1) }} mm
+        {{ shape.width.toFixed(0) }} × {{ shape.height.toFixed(0) }} × {{ zs.total.toFixed(1) }} mm
       </figcaption>
     </figure>
   </div>
@@ -168,6 +200,7 @@ onMounted(async () => {
 <style scoped>
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .mode { margin: 0.5rem 0; }
+.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; margin-bottom: 0.75rem; }
 .plates { display: flex; flex-wrap: wrap; gap: 1rem; }
 .plates figure { margin: 0; width: 160px; }
 .plates svg { display: block; width: 100%; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35)); }
