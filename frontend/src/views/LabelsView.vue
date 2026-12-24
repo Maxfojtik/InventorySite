@@ -41,7 +41,7 @@ const OPTION_LABELS = {
   text: 'Text',
   size: 'Label size',
   textSize: 'Text size',
-  thickness: 'Plate thickness',
+  height: 'Total height',
   hole: 'Hanging hole',
 }
 const OPTIONS_KEY = 'label-3d'
@@ -80,26 +80,19 @@ function download(data, type, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
-// Several labels go in one zip.
+// One file per label. Browsers drop downloads that start too close together.
 async function downloadStep() {
   error.value = ''
   making.value = true
   try {
-    const files = {}
-    for (const { folder, shape } of shapes.value) {
-      await new Promise((r) => setTimeout(r)) // let the page redraw
+    const used = new Set()
+    for (const { folder, shape } of [...shapes.value]) {
+      if (used.size) await new Promise((r) => setTimeout(r, 400))
       const base = folder.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').replace(/^\.+|[. ]+$/g, '') || 'label'
-      const taken = Object.keys(files).some((f) => f.toLowerCase() === `${base}.step`.toLowerCase())
-      files[taken ? `${base} (${folder.id}).step` : `${base}.step`] = toStep(folder.name, labelParts(shape, options))
+      const file = used.has(`${base}.step`.toLowerCase()) ? `${base} (${folder.id}).step` : `${base}.step`
+      used.add(file.toLowerCase())
+      download(toStep(folder.name, labelParts(shape, options)), 'model/step', file)
     }
-    const names = Object.keys(files)
-    if (names.length === 1) {
-      download(files[names[0]], 'model/step', names[0])
-      return
-    }
-    // zipSync: the async version needs blob workers, which the site's CSP blocks.
-    const { strToU8, zipSync } = await import('fflate')
-    download(zipSync(Object.fromEntries(names.map((n) => [n, strToU8(files[n])]))), 'application/zip', 'qr-labels.zip')
   } catch (e) {
     error.value = `Couldn't make the files: ${e.message}`
   } finally {
@@ -142,6 +135,7 @@ onMounted(async () => {
       it won't scan.
       <template v-if="options.surface === 'flat'">The code is level with the surface and {{ (zs.total - zs.codeFrom).toFixed(1) }} mm deep.</template>
       <template v-else>The code stands on the plate, starting at {{ zs.codeFrom.toFixed(1) }} mm.</template>
+      <template v-if="labels.length > 1">Each label is its own file; if your browser asks, allow multiple downloads.</template>
     </p>
     <div v-if="mode === '3d'" class="options">
       <label v-for="(label, key) in OPTION_LABELS" :key="key">
@@ -158,7 +152,7 @@ onMounted(async () => {
       <button type="button" class="link" @click="setAll(true)">Select all</button>
       <button type="button" class="link" @click="setAll(false)">Select none</button>
       <button v-if="mode === '3d'" type="button" :disabled="!labels.length || making" @click="downloadStep">
-        {{ making ? 'Making files…' : `Download ${labels.length} STEP file${labels.length === 1 ? '' : 's'}` }}
+        {{ making ? 'Downloading…' : `Download ${labels.length} STEP file${labels.length === 1 ? '' : 's'}` }}
       </button>
       <button v-else type="button" :disabled="!labels.length" @click="print">
         Print {{ labels.length }} label{{ labels.length === 1 ? '' : 's' }}

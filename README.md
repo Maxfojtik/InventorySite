@@ -130,9 +130,9 @@ on existing items too.
 **Browse** → **QR label** prints labels for folders. A label links to `/browse/<folder id>` on the address you
 printed it from, so it keeps working when the folder is renamed or moved.
 
-Choose **3D print** on that page to download STEP files instead (a zip when you pick several). Each file has two parts,
+Choose **3D print** on that page to download STEP files instead, one per label. Each file has two parts,
 Plate (light filament) and Code (dark filament). Options cover a flat or raised code, portrait or landscape, which text
-to show, sizes, plate thickness and a hanging hole; the browser remembers them.
+to show, sizes, total height and a hanging hole; the browser remembers them.
 
 ## Security model
 

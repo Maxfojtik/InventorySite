@@ -18,7 +18,18 @@ export const OPTIONS = {
   // Size of one QR square. Below 1 mm a 0.4 mm nozzle can't print them cleanly.
   size: { small: 'Small', medium: 'Medium', large: 'Large' },
   textSize: { small: 'Small', medium: 'Medium', large: 'Large' },
-  thickness: { 1.6: '1.6 mm', 2: '2 mm', 2.4: '2.4 mm', 3: '3 mm', 4: '4 mm' },
+  // Whole label, code included. Written 1.0, not 1: JS moves whole-number keys to the front.
+  height: {
+    '0.8': '0.8 mm',
+    '1.0': '1 mm',
+    '1.2': '1.2 mm',
+    '1.4': '1.4 mm',
+    '1.6': '1.6 mm',
+    '2.0': '2 mm',
+    '2.4': '2.4 mm',
+    '3.0': '3 mm',
+    '4.0': '4 mm',
+  },
   hole: { none: 'None', top: '5 mm, at top' },
 }
 export const DEFAULTS = {
@@ -27,11 +38,11 @@ export const DEFAULTS = {
   text: 'name',
   size: 'medium',
   textSize: 'medium',
-  thickness: '2',
+  height: '1.0',
   hole: 'none',
 }
-export const CODE_DEPTH = 0.6 // how thick the code is; three 0.2 mm layers
 
+const LAYER = 0.2
 const SQUARE = { small: 1, medium: 1.2, large: 1.6 }
 const FONT = { small: 4.5, medium: 6, large: 8 }
 const SMALL_FONT = 4 // thinner strokes than this don't print with a 0.4 mm nozzle
@@ -192,12 +203,13 @@ export function labelShape(url, chain, options) {
   }
 }
 
-// Total height, and where the code starts.
-export function heights({ surface, thickness }) {
-  const plate = Number(thickness)
-  return surface === 'flat'
-    ? { plate, codeFrom: plate - CODE_DEPTH, total: plate }
-    : { plate, codeFrom: plate, total: plate + CODE_DEPTH }
+// The code is three layers thick, or two on thin labels, so that at least as
+// much plate is left behind it.
+export function heights({ surface, height }) {
+  const total = Number(height)
+  const layers = Math.min(3, Math.floor(total / 2 / LAYER + 1e-6))
+  const codeFrom = total - layers * LAYER
+  return { total, codeFrom, plate: surface === 'flat' ? total : codeFrom }
 }
 
 export function labelParts(shape, options) {
