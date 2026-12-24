@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { useRefData } from '../refdata.js'
 
@@ -13,7 +13,10 @@ const props = defineProps({
   allowNone: { type: Boolean, default: true },
   // Offer to make a new folder and pick it.
   creatable: { type: Boolean, default: false },
+  // Show the list right away instead of after a click.
+  autoOpen: { type: Boolean, default: false },
 })
+const emit = defineEmits(['close']) // the list closed, with or without a pick
 
 const { locations, locationPaths, sortedLocations, reloadRefData } = useRefData()
 const query = ref('')
@@ -42,10 +45,13 @@ const options = computed(() => [
 
 function start() {
   query.value = ''
-  active.value = 0
+  // On the current pick, so Enter straight away changes nothing.
+  active.value = options.value.findIndex((o) => o.id === model.value)
   open.value = true
   nextTick(() => input.value?.focus())
 }
+onMounted(() => props.autoOpen && start())
+watch(open, (on) => !on && emit('close'))
 
 function pick(opt) {
   if (opt.id === 'new') {

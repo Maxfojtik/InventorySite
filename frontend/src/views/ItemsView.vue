@@ -3,6 +3,7 @@ import { onActivated, reactive, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { attrList } from '../attrs.js'
 import CheckoutStatus from '../components/CheckoutStatus.vue'
+import EditableField from '../components/EditableField.vue'
 import ItemEditor from '../components/ItemEditor.vue'
 import ItemPhotos from '../components/ItemPhotos.vue'
 import LocationPicker from '../components/LocationPicker.vue'
@@ -13,7 +14,8 @@ import { bumpQuantity } from '../quantity.js'
 import { useRefData } from '../refdata.js'
 
 // New items are added on the Intake page. Changing or deleting items here
-// needs Edit mode (top bar); in View mode the list is read-only.
+// needs Edit mode (top bar); in View mode the list is read-only. In Edit mode
+// a click on a category, location or attribute changes it in place.
 const { categories, tags, locationPaths, reloadRefData } = useRefData()
 
 const SORT_KEY = 'items-sort'
@@ -143,15 +145,22 @@ onActivated(async () => {
             {{ item.quantity }}
             <button v-if="editMode" class="small" aria-label="One more" @click="adjust(item, 1)">+</button>
           </td>
-          <td>{{ item.category?.name ?? '—' }}</td>
           <td>
-            <RouterLink v-if="item.location" :to="`/browse/${item.location.id}`" class="loc-link">
+            <EditableField v-if="editMode" :item="item" field="category" />
+            <template v-else>{{ item.category?.name ?? '—' }}</template>
+          </td>
+          <td>
+            <EditableField v-if="editMode" :item="item" field="location" />
+            <RouterLink v-else-if="item.location" :to="`/browse/${item.location.id}`" class="loc-link">
               {{ locationPaths.get(item.location.id) ?? item.location.name }}
             </RouterLink>
             <template v-else>—</template>
           </td>
           <td class="small">
-            <span v-for="a in attrList(item)" :key="a.key" class="tag">{{ a.key }}: {{ a.value }} {{ a.unit }}</span>
+            <template v-for="a in attrList(item)" :key="a.key">
+              <EditableField v-if="editMode" :item="item" field="attribute" :attr="a" />
+              <span v-else class="tag">{{ a.key }}: {{ a.value }} {{ a.unit }}</span>
+            </template>
           </td>
           <td v-if="editMode" class="row-actions">
             <button class="link" @click="editing = item">Edit</button>
